@@ -1,75 +1,140 @@
-# SmartBlocks
+<div align="center">
 
-SmartBlocks adds a visual `IF`, `DELAY`, `THEN` flight automation computer to every `ModuleCommand` part in Kerbal Space Program 1.12.5. It replaces SmartParts without adding extra physical parts and keeps idle CPU and GC cost at zero.
+<h1>SmartBlocks</h1>
 
-Every crew pod and probe core gains an `Open Program` button in its right-click Part Action Window in both the VAB, the SPH, and flight.
+<p>Visual IF, DELAY, and THEN flight automation computer attached to every ModuleCommand part in Kerbal Space Program 1.12.5 with a zero-allocation uGUI editor and 10 Hz centralized evaluation.</p>
 
-## Three-zone program editor
+<p>
+  <img src="https://img.shields.io/badge/KSP-1.12.5-0f172a?style=flat-square" alt="KSP 1.12.5">
+  <img src="https://img.shields.io/badge/version-1.0.0-0284c7?style=flat-square" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/.NET-4.7.2-1e293b?style=flat-square" alt=".NET 4.7.2">
+  <img src="https://img.shields.io/badge/ModuleManager-required-334155?style=flat-square" alt="ModuleManager required">
+  <img src="https://img.shields.io/badge/license-MIT-15803d?style=flat-square" alt="License MIT">
+</p>
 
-### Side panel
+<p>
+  <a href="#overview">Overview</a> |
+  <a href="#conditions-and-actions">Conditions and actions</a> |
+  <a href="#editor-and-part-picker">Editor and part picker</a> |
+  <a href="#execution-engine-and-persistence">Execution engine</a> |
+  <a href="#installation">Installation</a> |
+  <a href="#building-from-source">Build</a>
+</p>
 
-- Master `ARMED / PAUSED` switch, `Reset All`, and optional `Require ElectricCharge` toggle.
-- `+ New Program` and built-in presets for Auto-Stage Empty, Auto Fairing/Vacuum, Descent Parachute, Low EC Trigger, and Booster Split Recovery.
-- Per-program status indicator (`Off`, `Armed`, `Delaying` with live countdown, `Done`, `Waiting Reset`), quick enable checkbox, duplicate (`D`), and delete (`x`).
+</div>
 
-### Zone 1: `IF` conditions
+## Overview
 
-Stack multiple conditions with `ALL (AND)` or `ANY (OR)` logic:
+SmartBlocks attaches `ModuleSmartBlocks` to every `ModuleCommand` part through a single ModuleManager patch. It replaces dedicated trigger-box part mods such as SmartParts without adding extra physical parts to a rocket. Open the program editor from any crew pod or probe core Part Action Window in the VAB, the SPH, or flight to build `IF`, `DELAY`, and `THEN` programs across 12 sensor conditions and 10 vessel actions.
 
-- **Altitude.** `AGL` or `ASL` in m or km with `Cross Up`, `Cross Down`, `Cross Either`, `>`, or `<`.
-- **Speed.** `Surface`, `Vertical`, `Horizontal`, or `Orbital` in m/s or km/s.
-- **Orbit.** `Apoapsis`, `Periapsis`, `Time to Ap`, or `Time to Pe`.
-- **Resource.** Dynamically lists every resource on the craft (Stock, RSS, CryoTanks, Far Future Technologies, Community Resource Pack) scoped to `Active Stage`, `Entire Vessel`, or a picked part. Supports `Empty (<=0.1%)`, `<%`, `>%`, `Draining`, and `Filling` checks.
-- **SRB Monitor.** Checks `Active Stage` or a picked booster for `Flameout / Empty`, `Thrust <= Weight (TWR <= 1)`, or `Thrust < % Max`.
-- **Atmosphere.** Checks `In Vacuum`, `In Atmosphere`, or dynamic pressure above or below a kPa threshold.
-- **Flight Event.** Fires on `On Stage Fired`, `Stage Number ==`, `On AG Triggered`, `On Vessel Split`, `On Part Detached`, or `MET >=`.
-- **Situation.** `Prelaunch`, `Flying`, `Sub-Orbital`, `Orbiting`, `Escaping`, `Landed`, `Splashed`, or `Landed or Splashed`.
-- **CommNet.** `Connected (KSC)`, `KSC Link Lost`, `Total Loss`, or `Any Signal`.
-- **Proximity and Radio Signal.** Monitors radio channels 1 to 20 or a target vessel for `Approach`, `Departure`, `Cross`, or incoming remote radio triggers.
-- **Program Done.** Chains one program after another finishes.
+`ModuleSmartBlocks` implements neither `Update` nor `FixedUpdate`, so unprogrammed command pods cost `0.000 ms` per frame. A single flight-scene `SmartBlocksManager` evaluates only active armed programs at `10 Hz` using a per-vessel `VesselTelemetryCache`. Inside the final `0.25 s` of any countdown delay, the scheduler switches to per-physics-frame precision.
 
-### Zone 2: `DELAY`
+| Property | Value |
+|---|---|
+| Target game | Kerbal Space Program 1.12.5 |
+| Runtime framework | .NET Framework 4.7.2 |
+| Hard dependency | `ModuleManager` only. Zero Harmony, ClickThroughBlocker, or ToolbarControl requirements |
+| Sensor conditions | 12 types supporting `ALL` and `ANY` matching |
+| Automated actions | 10 types including direct part actions and 20-channel cross-vessel radio |
+| Built-in templates | 5 one-click starter programs |
+| Idle flight cost | `0.000 ms` CPU and `0 B` heap allocation |
 
-- Optional simulation-time (`UT`) delay in seconds or minutes (0 for immediate execution) with a live progress bar and countdown in flight.
-- Optional `Cancel if IF turns false` toggle (latched by default).
+## Conditions and actions
 
-### Zone 3: `THEN` actions
+```mermaid
+flowchart LR
+    Cond[12 IF Conditions\nALL or ANY match] --> Delay[Optional DELAY\nSeconds or minutes\nPersisted across F5/F9]
+    Delay --> Warp[Optional Auto-Stop Warp]
+    Warp --> Act[10 THEN Actions\nStage, AG, Throttle, SAS,\nPart Action, Radio, Flow]
+    Act --> Mode{Execution mode}
+    Mode -->|Once| Done[Program Done]
+    Mode -->|AutoReset| Wait[WaitingReset until conditions clear]
+    Wait --> Cond
+```
 
-- **Stage.** Fires staging safely on both the active vessel and decoupled loaded vessels.
-- **Part Action.** Invokes any KSP action (`Deploy Fairing`, `Extend Solar Panel`, `Activate Engine`, `Decouple`, `Deploy Parachute`) directly on a picked part and its symmetry group without using Action Group slots.
-- **Action Group.** Toggles, activates, or deactivates `AG 1` through `AG 10`, `Lights`, `RCS`, `SAS`, `Brakes`, `Gear`, or `Abort`.
-- **Set Throttle and SAS Mode.** Sets throttle from 0% to 100% or selects any Stock SAS mode (`SAS Off`, `Stability`, `Prograde`, `Retrograde`, `Normal`, `Anti-Normal`, `Radial In`, `Radial Out`, `Target`, `Anti-Target`, `Maneuver`).
-- **Tank Fuel Flow.** Locks, unlocks, or toggles resource flow or crossfeed on picked tanks.
-- **Send Radio.** Broadcasts `Signal Only`, `Remote Stage`, `Remote AG`, or `Remote Throttle` on channels 1 to 20.
-- **Stop Time Warp, Control Program, and Beep or Message.** Drops time warp to 1x, enables, disables, or resets another program, plays a procedural beep without external audio assets, or posts a HUD screen message.
+### Twelve `IF` condition types
 
-## 3D part picking
+Every condition evaluates live against `VesselTelemetryCache` and supports edge-crossing operators `CrossUp`, `CrossDown`, and `CrossEither`, or level operators `Above` and `Below` where applicable.
 
-Clicking `Pick Part` on any part-scoped block collapses the window into a compact top banner, locks editor part detaching, highlights matching parts in green, and highlights symmetry counterparts in cyan. Hovering any picked part chip or opening `List` (stage-grouped fallback for parts hidden inside fairings) highlights the corresponding 3D parts on the vessel. One click switches monitoring between a single part and its full symmetry group.
+| Category | Condition | Modes, scopes, and thresholds |
+|---|---|---|
+| Common | `Altitude` | `AGL` or `ASL` in `m` or `km` with cross-up, cross-down, cross-either, above, or below triggers. |
+| Common | `Resource` | `Active Stage`, `Entire Vessel`, or `Specific Part`. Discovers every `PartResourceLibrary` resource dynamically across Stock, RSS, CryoTanks, Far Future Technologies, and Community Resource Pack, ignores zero-capacity phantom B9 tanks, and checks `Empty` at `<= 1e-5` units, `Below %`, `Above %`, `Draining Below %`, or `Filling Above %`. |
+| Common | `SRB Monitor` | `Active Stage` or `Specific Part`. Triggers on `Flameout / Empty`, `Thrust <= Weight`, or `Thrust < %`. |
+| Common | `Speed` | `Surface`, `Vertical`, `Horizontal`, or `Orbital` speed in `m/s` or `km/s`. |
+| Common | `Orbit` | `Apoapsis`, `Periapsis`, `Time to Ap`, or `Time to Pe`. |
+| Common | `Flight Event` | `On Stage Fired`, `Stage Number ==`, `On AG Triggered`, `On Vessel Split`, `On Part Detached`, or `MET >=`. |
+| Advanced | `Atmosphere` | `In Vacuum`, `In Atmosphere`, `Dyn Press > kPa`, or `Dyn Press < kPa`. |
+| Advanced | `Situation` | `Prelaunch`, `Flying`, `Sub-Orbital`, `Orbiting`, `Escaping`, `Landed`, `Splashed`, or `Landed/Splashed`. |
+| Advanced | `CommNet` | `Connected (KSC)`, `KSC Link Lost`, `Total Loss`, or `Any Signal`. |
+| Advanced | `Proximity` | Distance to `Target Vessel` or any vessel listening on `Radio Ch 1` through `20` within `2,500 m`. |
+| Advanced | `Radio Signal` | Receives a cross-vessel trigger over `Ch 1` through `20` from any loaded vessel within `2,500 m`. |
+| Advanced | `Program Done` | Chains execution after another program on the same command part completes. |
 
-## Performance
+### Ten `THEN` action types
 
-- `ModuleSmartBlocks` implements no `Update()` or `FixedUpdate()`. Idle command pods consume 0.000 ms.
-- `SmartBlocksUI` disables itself (`enabled = false`) when closed for 0.000 ms `OnGUI` cost.
-- Vessel telemetry snapshots run at 10 Hz per vessel, switching to per-physics-frame checks only within 0.25 s of a delay expiring.
-- Picked part references resolve once per structural change, and `Active Stage` queries use connected `PartSet` deduplication with zero LINQ and zero per-tick heap allocations.
+| Category | Action | Behavior |
+|---|---|---|
+| Common | `Stage` | Fires the next stage via KSP's staging stack. |
+| Common | `Part Action` | Invokes any `KSPAction` using `Activate`, `Deactivate`, or `Toggle` on a picked part and optionally its symmetry counterparts. |
+| Common | `Action Group` | `Toggle`, `Activate`, or `Deactivate` `AG 1` through `AG 10`, `Lights`, `RCS`, `SAS`, `Brakes`, `Gear`, or `Abort`. |
+| Common | `Set Throttle` | Sets main throttle to an exact percentage. |
+| Common | `SAS Mode` | Switches SAS to `Off`, `Stability`, `Prograde`, `Retrograde`, `Normal`, `Anti-Normal`, `Radial In`, `Radial Out`, `Target`, `Anti-Target`, or `Maneuver`. |
+| Common | `Stop Time Warp` | Drops time warp back to `1x` immediately. |
+| Advanced | `Tank Fuel Flow` | Applies `Lock Flow`, `Unlock Flow`, `Toggle Flow`, `Disable Crossfeed`, or `Enable Crossfeed` on a picked part. |
+| Advanced | `Send Radio` | Broadcasts `Signal Only`, `Remote Stage`, `Remote AG`, or `Remote Throttle` on `Ch 1` through `20` up to `2,500 m`. |
+| Advanced | `Control Program` | `Enable`, `Disable`, or `Reset` another program on the same command part. |
+| Advanced | `Beep / Message` | Plays a procedural shared audio beep, posts an on-screen message, or both. |
 
-## Requirements and installation
+### Five built-in templates
 
-Required:
+- **Auto-Stage Empty.** Active stage dominant craft resource reaches `Empty`, waits `0.5 s`, and stages.
+- **Auto Fairing / Space.** Vessel enters `InVacuum`, waits `1.0 s`, and activates `AG 1`.
+- **Descent Chute 2km.** `AGL` crosses downward past `2,000 m` and activates `AG 2`.
+- **Low EC to AG3.** `AutoReset` program watching vessel `ElectricCharge` drain below `20%` to activate `AG 3`.
+- **Booster Recovery.** Triggers on `OnVesselSplit`, waits `2.0 s`, and commands `SASMode Retrograde`.
 
-- Kerbal Space Program 1.12.5
-- ModuleManager
+## Editor and part picker
 
-Installation:
+SmartBlocks uses a pure-vector Unity uGUI editor aligned with the VectorHUD Stepped Matte Tactical Aerospace design system. The window has a `760 x 486 px` fixed outer frame with `0.85x`, `1.00x`, and `1.15x` scale presets, `1 px` seams, `3 px` overlay scrollbars, direct-keyboard `TMP_InputField` numerics, and `SmartBlocksFormatter` writing into fixed `char[]` buffers via `SetCharArray`. When closed, the window disables its Canvas and `MonoBehaviour`. It synchronizes with `F2` UI hiding and locks VAB or SPH camera and typing controls automatically while hovered or focused.
 
-1. Download `SmartBlocks.zip` from [GitHub Releases](https://github.com/rafonium/SmartBlocks/releases).
-2. Extract `GameData/SmartBlocks/` into `<KSP>/GameData/`.
+- **Three-zone layout.** Left `192 px` program list with live status badges and master arm or EC toggles, top toolbar with template insertion and program controls, and main workspace stacked into `IF`, `DELAY`, and `THEN` cards.
+- **In-world 3D part picker.** `SmartBlocksPartPicker` hides the editor into a `500 x 32 px` banner and raycasts parts directly in the VAB, SPH, or Flight. Valid hover targets highlight green `#22C55E`, symmetry counterparts highlight cyan `#38BDF8`, and filtered-out parts highlight red `#EF4444`. Hovering a bound part card highlights the physical part on the vessel in real time.
+
+## Execution engine and persistence
+
+`SmartBlocksManager` subscribes to `onStageActivate`, `onVesselWasModified`, `onVesselLoaded`, `onVesselWillDestroy`, `onVesselCreate`, `onPartCouple`, `onPartDeCouple`, and `onPartDie`. It rebuilds vessel part lookup dictionaries only on structural changes and polls armed modules at `10 Hz`. During the final `0.25 s` before a `DelayEndUT` expires, polling escalates to every physics tick.
+
+- **Quicksave-safe countdowns.** Programs serialize under `SMARTBLOCKS_DATA` inside each `ModuleSmartBlocks` ConfigNode. Each entry stores `DelayStartUT`, `DelayEndUT`, `ProgramState`, `CompletionCounter`, and `PART_REF` persistent part IDs with symmetry lists so delay timers survive `F5` and `F9` reloads and scene switches without resetting.
+- **ElectricCharge guard.** Optional `RequireElectricCharge`, enabled by default, pauses program evaluation if the vessel has zero ElectricCharge.
+- **PAW and action groups.** Every command part displays live zero-allocation status as `Empty`, `Paused`, `N Delaying`, `N Armed`, `All Done`, or `Idle`, an `Open Program` button, and the action groups `Arm / Pause SmartBlocks` and `Reset All Programs`. Cloning or symmetry-copying a command part in the editor deep-copies all programs via `OnCopy`.
+
+## Installation
+
+1. Install `ModuleManager`.
+2. Download the latest release archive from [GitHub Releases](https://github.com/rafonium/SmartBlocks/releases).
+3. Extract `SmartBlocks` into `GameData/`.
+
+```text
+GameData/
+└── SmartBlocks/
+    ├── Patches/
+    │   └── SmartBlocks.cfg
+    ├── Plugins/
+    │   └── SmartBlocks.dll
+    └── SmartBlocks.version
+```
 
 ## Building from source
 
-Compile `src/SmartBlocks.csproj` targeting `.NET Framework 4.7.2` against KSP 1.12.5 managed assemblies with `<Private>false</Private>` on all KSP and Unity references.
+Targets `.NET Framework 4.7.2` against KSP 1.12.5 core and Unity extras assemblies with zero third-party DLL dependencies.
+
+From the `ksp-mod-dev` workspace root:
+
+```powershell
+.\ksp-dev.cmd build SmartBlocks -Configuration Release
+```
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+Released under the [MIT License](LICENSE). Copyright 2026 rafonium.
