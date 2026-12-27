@@ -11,7 +11,7 @@ namespace SmartBlocks.Engine
     /// </summary>
     public static class BlockEvaluator
     {
-        private const double EmptyEpsilonPercent = 0.1; // Matches SmartParts rounding-error fix for empty tanks
+        private const double EmptyAmountTolerance = 1e-5; // Absorbs IEEE-754 floating-point dust at 0 units without triggering early on large tanks
 
         // Procedural shared beep AudioClip (generated once, zero external asset & zero component leak)
         private static AudioClip _beepClip;
@@ -242,7 +242,7 @@ namespace SmartBlocks.Engine
                 return false;
             }
 
-            double pct = amount <= 1e-4 ? 0.0 : (amount / maxAmount) * 100.0;
+            double pct = amount <= EmptyAmountTolerance ? 0.0 : (amount / maxAmount) * 100.0;
             c.LastMeasuredValue = pct;
             c.LastSampleValid = true;
             ResourceTrigger trig = (ResourceTrigger)c.SubMode2;
@@ -251,7 +251,7 @@ namespace SmartBlocks.Engine
             switch (trig)
             {
                 case ResourceTrigger.Empty:
-                    result = pct <= EmptyEpsilonPercent;
+                    result = pct <= 0.0;
                     break;
                 case ResourceTrigger.BelowPercent:
                     result = pct <= c.Threshold;

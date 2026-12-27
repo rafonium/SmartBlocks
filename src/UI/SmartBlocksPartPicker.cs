@@ -24,10 +24,10 @@ namespace SmartBlocks.UI
     public sealed class SmartBlocksPartPicker
     {
         private const string PickInputLockId = "SmartBlocks_PartPickLock";
-        private static readonly Color ColHoverValid = new Color(0.24f, 0.96f, 0.48f, 1.0f);
-        private static readonly Color ColHoverSym = new Color(0.22f, 0.78f, 0.92f, 1.0f);
-        private static readonly Color ColHoverInvalid = new Color(0.96f, 0.34f, 0.30f, 1.0f);
-        private static readonly Color ColUiInspect = new Color(0.28f, 0.86f, 1.00f, 1.0f);
+        private static readonly Color ColHoverValid = new Color(0.133f, 0.773f, 0.369f, 1.0f);   // VectorHUD Ok (#22C55E)
+        private static readonly Color ColHoverSym = new Color(0.220f, 0.741f, 0.973f, 1.0f);     // VectorHUD Accent (#38BDF8)
+        private static readonly Color ColHoverInvalid = new Color(0.937f, 0.267f, 0.267f, 1.0f); // VectorHUD Danger (#EF4444)
+        private static readonly Color ColUiInspect = new Color(0.220f, 0.741f, 0.973f, 1.0f);    // VectorHUD Accent (#38BDF8)
 
         private ModuleSmartBlocks _ownerModule;
         private PartTargetRef _targetRef;
@@ -261,6 +261,12 @@ namespace SmartBlocks.UI
             ClearAllHighlights();
             for (int i = 0; i < desired.Count; i++)
                 ApplyHighlight(desired[i], ColUiInspect);
+        }
+
+        public void ClearUiHighlight()
+        {
+            if (!_isPicking && _highlightedParts.Count > 0)
+                ClearAllHighlights();
         }
 
         public void EndUiFrame()

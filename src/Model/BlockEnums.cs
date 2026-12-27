@@ -325,7 +325,7 @@ namespace SmartBlocks.Model
         public static readonly string[] OrbitMetrics = { "Apoapsis", "Periapsis", "Time to Ap", "Time to Pe" };
         public static readonly string[] ResourceScopes = { "Active Stage", "Entire Vessel", "Specific Part" };
         public static readonly string[] ResourceScopesShort = { "Stage", "Vessel", "Part" };
-        public static readonly string[] ResourceTriggers = { "Empty (<= 0.1%)", "Below (< %)", "Above (> %)", "Draining Below (< %)", "Filling Above (> %)" };
+        public static readonly string[] ResourceTriggers = { "Empty (= 0%)", "Below (< %)", "Above (> %)", "Draining Below (< %)", "Filling Above (> %)" };
         public static readonly string[] ResourceTriggersShort = { "Empty", "< %", "> %", "Drain <", "Fill >" };
         public static readonly string[] SrbScopes = { "Active Stage", "Specific Part" };
         public static readonly string[] SrbModes = { "Flameout / Empty", "Thrust <= Weight", "Thrust < %" };
