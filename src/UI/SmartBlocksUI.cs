@@ -3262,9 +3262,12 @@ namespace SmartBlocks.UI
                 _deferredHoverUnlockFrames = 0;
                 if (!_hoverLockActive)
                 {
+                    // Never lock ControlTypes.CAMERACONTROLS outside the VAB/SPH editor:
+                    // PlanetariumCamera.LateUpdate() skips pivot.rotation updates when CAMERACONTROLS
+                    // is locked (without ControlTypes.All), causing Map View to spin with vessel orientation.
                     ControlTypes mask = HighLogic.LoadedSceneIsEditor
                         ? (ControlTypes.EDITOR_LOCK | ControlTypes.EDITOR_ICON_HOVER | ControlTypes.CAMERACONTROLS)
-                        : (ControlTypes.CAMERACONTROLS | ControlTypes.MAP_UI);
+                        : ControlTypes.MAP_UI;
                     InputLockManager.SetControlLock(mask, HoverLockId);
                     _hoverLockActive = true;
                 }
