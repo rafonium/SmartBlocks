@@ -76,7 +76,7 @@ Every condition evaluates live against `VesselTelemetryCache` and supports edge-
 | Category | Action | Behavior |
 |---|---|---|
 | Common | `Stage` | Fires the next stage via KSP's staging stack. |
-| Common | `Part Action` | Invokes any `KSPAction` using `Activate`, `Deactivate`, or `Toggle` on a picked part and optionally its symmetry counterparts. |
+| Common | `Part Action` | Invokes any `KSPAction` on a picked part (and optionally its symmetry counterparts), auto-prioritizing primary actions such as `Decouple` on decouplers/engine plates and `Toggle Engine` on engines while hiding mode toggles on one-shot actions. |
 | Common | `Action Group` | `Toggle`, `Activate`, or `Deactivate` `AG 1` through `AG 10`, `Lights`, `RCS`, `SAS`, `Brakes`, `Gear`, or `Abort`. |
 | Common | `Set Throttle` | Sets main throttle to an exact percentage. |
 | Common | `SAS Mode` | Switches SAS to `Off`, `Stability`, `Prograde`, `Retrograde`, `Normal`, `Anti-Normal`, `Radial In`, `Radial Out`, `Target`, `Anti-Target`, or `Maneuver`. |
@@ -99,13 +99,13 @@ Every condition evaluates live against `VesselTelemetryCache` and supports edge-
 SmartBlocks uses a pure-vector Unity uGUI editor aligned with the VectorHUD Stepped Matte Tactical Aerospace design system. The window has a `760 x 486 px` fixed outer frame with `0.85x`, `1.00x`, and `1.15x` scale presets, `1 px` seams, `3 px` overlay scrollbars, direct-keyboard `TMP_InputField` numerics, and `SmartBlocksFormatter` writing into fixed `char[]` buffers via `SetCharArray`. When closed, the window disables its Canvas and `MonoBehaviour`. It synchronizes with `F2` UI hiding and locks VAB or SPH camera and typing controls automatically while hovered or focused.
 
 - **Three-zone layout.** Left `192 px` program list with live status badges and master arm or EC toggles, top toolbar with template insertion and program controls, and main workspace stacked into `IF`, `DELAY`, and `THEN` cards.
-- **In-world 3D part picker.** `SmartBlocksPartPicker` hides the editor into a `500 x 32 px` banner and raycasts parts directly in the VAB, SPH, or Flight. Valid hover targets highlight green `#22C55E`, symmetry counterparts highlight cyan `#38BDF8`, and filtered-out parts highlight red `#EF4444`. Hovering a bound part card highlights the physical part on the vessel in real time.
+- **In-world 3D part picker.** `SmartBlocksPartPicker` hides the editor into a `500 x 32 px` banner and raycasts parts directly in the VAB, SPH, or Flight. Part-targeting blocks enter 3D pick mode automatically when no target is assigned (while keeping `PICK` and `LIST` buttons accessible). Valid hover targets highlight green `#22C55E`, symmetry counterparts highlight cyan `#38BDF8`, and filtered-out parts highlight red `#EF4444`. Hovering a bound part card highlights the physical part on the vessel in real time.
 
 ## Execution engine and persistence
 
 `SmartBlocksManager` subscribes to `onStageActivate`, `onVesselWasModified`, `onVesselLoaded`, `onVesselWillDestroy`, `onVesselCreate`, `onPartCouple`, `onPartDeCouple`, and `onPartDie`. It rebuilds vessel part lookup dictionaries only on structural changes and polls armed modules at `10 Hz`. During the final `0.25 s` before a `DelayEndUT` expires, polling escalates to every physics tick.
 
-- **Quicksave-safe countdowns.** Programs serialize under `SMARTBLOCKS_DATA` inside each `ModuleSmartBlocks` ConfigNode. Each entry stores `DelayStartUT`, `DelayEndUT`, `ProgramState`, `CompletionCounter`, and `PART_REF` persistent part IDs with symmetry lists so delay timers survive `F5` and `F9` reloads and scene switches without resetting.
+- **Quicksave-safe countdowns & ID tracking.** Programs serialize under `SMARTBLOCKS_DATA` inside each `ModuleSmartBlocks` ConfigNode. Each entry stores `DelayStartUT`, `DelayEndUT`, `ProgramState`, `CompletionCounter`, and `PART_REF` persistent part IDs with symmetry lists. `ModuleSmartBlocks` implements `IShipConstructIDChanges`, listens to `onPartPersistentIdChanged` and editor ship events, and records VAB Undo backups so part targets survive orbital ID collisions, craft merges, symmetry edits, `Alt+Click` clones, `Ctrl+Z` undo, and `F5`/`F9` reloads.
 - **ElectricCharge guard.** Optional `RequireElectricCharge`, enabled by default, pauses program evaluation if the vessel has zero ElectricCharge.
 - **PAW and action groups.** Every command part displays live zero-allocation status as `Empty`, `Paused`, `N Delaying`, `N Armed`, `All Done`, or `Idle`, an `Open Program` button, and the action groups `Arm / Pause SmartBlocks` and `Reset All Programs`. Cloning or symmetry-copying a command part in the editor deep-copies all programs via `OnCopy`.
 

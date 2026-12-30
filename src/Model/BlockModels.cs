@@ -66,6 +66,200 @@ namespace SmartBlocks.Model
             }
         }
 
+        /// <summary>
+        /// Remaps PrimaryPartId and SymmetryPartIds when KSP regenerates persistentIds
+        /// (craft load with orbital ID collision, craft merge, subassembly load, or Alt+Click copy).
+        /// </summary>
+        public bool RemapPersistentIds(Dictionary<uint, uint> changedIDs)
+        {
+            if (!HasTarget || changedIDs == null || changedIDs.Count == 0) return false;
+            bool changed = false;
+
+            if (changedIDs.TryGetValue(PrimaryPartId, out uint newPrimary) && newPrimary != 0 && newPrimary != PrimaryPartId)
+            {
+                PrimaryPartId = newPrimary;
+                changed = true;
+            }
+
+            if (SymmetryPartIds.Count > 0)
+            {
+                for (int i = 0; i < SymmetryPartIds.Count; i++)
+                {
+                    uint oldId = SymmetryPartIds[i];
+                    if (changedIDs.TryGetValue(oldId, out uint newId) && newId != 0 && newId != oldId)
+                    {
+                        SymmetryPartIds[i] = newId;
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    // Deduplicate in-place while preserving order
+                    for (int i = SymmetryPartIds.Count - 1; i >= 0; i--)
+                    {
+                        uint id = SymmetryPartIds[i];
+                        bool dup = false;
+                        for (int j = 0; j < i; j++)
+                        {
+                            if (SymmetryPartIds[j] == id)
+                            {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (dup) SymmetryPartIds.RemoveAt(i);
+                    }
+                }
+            }
+
+            if (PrimaryPartId != 0 && !SymmetryPartIds.Contains(PrimaryPartId))
+                SymmetryPartIds.Insert(0, PrimaryPartId);
+
+            if (changed)
+                InvalidateCache();
+
+            return changed;
+        }
+
+        public bool RemapSinglePersistentId(uint oldId, uint newId)
+        {
+            if (!HasTarget || oldId == 0 || newId == 0 || oldId == newId) return false;
+            bool changed = false;
+
+            if (PrimaryPartId == oldId)
+            {
+                PrimaryPartId = newId;
+                changed = true;
+            }
+
+            for (int i = SymmetryPartIds.Count - 1; i >= 0; i--)
+            {
+                if (SymmetryPartIds[i] == oldId)
+                {
+                    if (SymmetryPartIds.Contains(newId))
+                        SymmetryPartIds.RemoveAt(i);
+                    else
+                        SymmetryPartIds[i] = newId;
+                    changed = true;
+                }
+            }
+
+            if (PrimaryPartId != 0 && !SymmetryPartIds.Contains(PrimaryPartId))
+                SymmetryPartIds.Insert(0, PrimaryPartId);
+
+            if (changed)
+                InvalidateCache();
+
+            return changed;
+        }
+
+        /// <summary>
+        /// Synchronizes live symmetry counterparts, stage number, and label against the current craft.
+        /// If PrimaryPartId was replaced during a symmetry edit/reattach, promotes any surviving symmetry
+        /// partner to PrimaryPartId instead of losing the target.
+        /// </summary>
+        public bool SyncWithCraftParts(List<Part> craftParts)
+        {
+            if (!HasTarget || craftParts == null || craftParts.Count == 0) return false;
+
+            Part anchor = null;
+            int pCount = craftParts.Count;
+            for (int i = 0; i < pCount; i++)
+            {
+                Part p = craftParts[i];
+                if (p != null && p.persistentId == PrimaryPartId)
+                {
+                    anchor = p;
+                    break;
+                }
+            }
+
+            // Fallback: if the previously picked symmetry counterpart was destroyed/recreated,
+            // promote any surviving symmetry counterpart to anchor so the target stays alive.
+            if (anchor == null && SymmetryPartIds.Count > 1)
+            {
+                for (int i = 0; i < pCount && anchor == null; i++)
+                {
+                    Part p = craftParts[i];
+                    if (p == null || p.persistentId == 0) continue;
+                    if (SymmetryPartIds.Contains(p.persistentId))
+                        anchor = p;
+                }
+            }
+
+            if (anchor == null) return false;
+
+            bool idsChanged = false;
+            bool metaChanged = false;
+
+            if (PrimaryPartId != anchor.persistentId)
+            {
+                PrimaryPartId = anchor.persistentId;
+                idsChanged = true;
+            }
+
+            string newLabel = BuildPartDisplayName(anchor);
+            if (!string.Equals(CachedLabel, newLabel, StringComparison.Ordinal))
+            {
+                CachedLabel = newLabel;
+                metaChanged = true;
+            }
+
+            if (CachedStage != anchor.inverseStage)
+            {
+                CachedStage = anchor.inverseStage;
+                metaChanged = true;
+            }
+
+            // Rebuild live symmetry list from anchor + its current counterparts
+            int expectedCount = 1;
+            if (anchor.symmetryCounterparts != null)
+            {
+                for (int i = 0; i < anchor.symmetryCounterparts.Count; i++)
+                {
+                    Part sym = anchor.symmetryCounterparts[i];
+                    if (sym != null && sym.persistentId != 0 && sym.persistentId != PrimaryPartId)
+                        expectedCount++;
+                }
+            }
+
+            bool symMatches = SymmetryPartIds.Count == expectedCount && SymmetryPartIds.Contains(PrimaryPartId);
+            if (symMatches && anchor.symmetryCounterparts != null)
+            {
+                for (int i = 0; i < anchor.symmetryCounterparts.Count; i++)
+                {
+                    Part sym = anchor.symmetryCounterparts[i];
+                    if (sym != null && sym.persistentId != 0 && !SymmetryPartIds.Contains(sym.persistentId))
+                    {
+                        symMatches = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!symMatches)
+            {
+                SymmetryPartIds.Clear();
+                SymmetryPartIds.Add(PrimaryPartId);
+                if (anchor.symmetryCounterparts != null)
+                {
+                    for (int i = 0; i < anchor.symmetryCounterparts.Count; i++)
+                    {
+                        Part sym = anchor.symmetryCounterparts[i];
+                        if (sym != null && sym.persistentId != 0 && sym.persistentId != PrimaryPartId && !SymmetryPartIds.Contains(sym.persistentId))
+                            SymmetryPartIds.Add(sym.persistentId);
+                    }
+                }
+                idsChanged = true;
+            }
+
+            if (idsChanged)
+                InvalidateCache();
+
+            return idsChanged || metaChanged;
+        }
+
         public int TargetIdCount => IncludeSymmetry && SymmetryPartIds.Count > 1 ? SymmetryPartIds.Count : (PrimaryPartId != 0 ? 1 : 0);
 
         public static string BuildPartDisplayName(Part p)
@@ -688,8 +882,7 @@ namespace SmartBlocks.Model
 
                 default:
                     p.Name = "Program " + id;
-                    p.Conditions.Add(ConditionBlock.CreateDefault(ConditionType.Altitude));
-                    p.Actions.Add(ActionBlock.CreateDefault(ActionType.ActionGroup));
+                    p.DelayValue = 0.0;
                     break;
             }
             p.SyncUiBuffers();

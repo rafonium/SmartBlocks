@@ -14,6 +14,8 @@ namespace SmartBlocks.UI
         public string ActionName;
         public string GuiName;
         public string DisplayLabel;
+        public int Priority;
+        public bool SupportsActionMode;
     }
 
     /// <summary>
@@ -224,12 +226,13 @@ namespace SmartBlocks.UI
             if (!overBanner && !overKspUi && Input.GetMouseButtonDown(0) && _lastHoveredPart != null && _lastHoveredValid)
             {
                 Part picked = _lastHoveredPart;
+                ModuleSmartBlocks owner = _ownerModule;
                 bool keepSym = picked.symmetryCounterparts != null && picked.symmetryCounterparts.Count > 0;
                 _targetRef.SetFromPart(picked, keepSym);
-                _ownerModule.NotifyProgramsChanged();
                 Action<Part> cb = _onPickedCallback;
                 CancelPick(immediateUnlock: false);
                 cb?.Invoke(picked);
+                owner?.NotifyProgramsChanged();
             }
         }
 
@@ -569,18 +572,17 @@ namespace SmartBlocks.UI
             }
         }
 
+        public static bool IsSameVesselInteractionAction(string moduleName, string actionName)
+        {
+            if (!string.Equals(moduleName, "__PART__", StringComparison.Ordinal)) return false;
+            return string.Equals(actionName, "ToggleSameVesselInteraction", StringComparison.Ordinal) ||
+                   string.Equals(actionName, "SetSameVesselInteraction", StringComparison.Ordinal) ||
+                   string.Equals(actionName, "RemoveSameVesselInteraction", StringComparison.Ordinal);
+        }
+
         public static bool HasAnyAvailableAction(Part p)
         {
             if (p == null) return false;
-            if (p.Actions != null)
-            {
-                for (int i = 0; i < p.Actions.Count; i++)
-                {
-                    BaseAction ba = p.Actions[i];
-                    if (ba != null && ba.active && !string.IsNullOrEmpty(ba.guiName))
-                        return true;
-                }
-            }
             if (p.Modules != null)
             {
                 for (int m = 0; m < p.Modules.Count; m++)
@@ -595,6 +597,16 @@ namespace SmartBlocks.UI
                     }
                 }
             }
+            if (p.Actions != null)
+            {
+                for (int i = 0; i < p.Actions.Count; i++)
+                {
+                    BaseAction ba = p.Actions[i];
+                    if (ba != null && ba.active && !string.IsNullOrEmpty(ba.guiName) &&
+                        !IsSameVesselInteractionAction("__PART__", ba.name))
+                        return true;
+                }
+            }
             return false;
         }
 
@@ -603,25 +615,18 @@ namespace SmartBlocks.UI
             output.Clear();
             if (p == null) return;
 
-            if (p.Actions != null)
-            {
-                for (int i = 0; i < p.Actions.Count; i++)
-                {
-                    BaseAction ba = p.Actions[i];
-                    if (ba == null || !ba.active || string.IsNullOrEmpty(ba.guiName)) continue;
-                    output.Add(new PartActionOption
-                    {
-                        ModuleName = "__PART__",
-                        ModuleOrdinal = 0,
-                        ActionName = ba.name,
-                        GuiName = ba.guiName,
-                        DisplayLabel = ba.guiName
-                    });
-                }
-            }
-
+            bool partHasEngine = false;
             if (p.Modules != null)
             {
+                for (int m = 0; m < p.Modules.Count; m++)
+                {
+                    if (p.Modules[m] is ModuleEngines || p.Modules[m] is MultiModeEngine)
+                    {
+                        partHasEngine = true;
+                        break;
+                    }
+                }
+
                 var moduleCounts = new Dictionary<string, int>(8, StringComparer.Ordinal);
                 for (int m = 0; m < p.Modules.Count; m++)
                 {
@@ -643,11 +648,304 @@ namespace SmartBlocks.UI
                             ModuleOrdinal = ordinal,
                             ActionName = ba.name,
                             GuiName = ba.guiName,
-                            DisplayLabel = disp
+                            DisplayLabel = disp,
+                            Priority = ComputeActionPriority(pm, modName, ba.name, ba.guiName, partHasEngine),
+                            SupportsActionMode = ActionSupportsMode(pm, modName, ba.name, ba.guiName)
                         });
                     }
                 }
             }
+
+            if (p.Actions != null)
+            {
+                for (int i = 0; i < p.Actions.Count; i++)
+                {
+                    BaseAction ba = p.Actions[i];
+                    if (ba == null || !ba.active || string.IsNullOrEmpty(ba.guiName)) continue;
+                    int pri = 850;
+                    if (string.Equals(ba.name, "ToggleSameVesselInteraction", StringComparison.Ordinal)) pri = 900;
+                    else if (string.Equals(ba.name, "SetSameVesselInteraction", StringComparison.Ordinal)) pri = 901;
+                    else if (string.Equals(ba.name, "RemoveSameVesselInteraction", StringComparison.Ordinal)) pri = 902;
+
+                    output.Add(new PartActionOption
+                    {
+                        ModuleName = "__PART__",
+                        ModuleOrdinal = 0,
+                        ActionName = ba.name,
+                        GuiName = ba.guiName,
+                        DisplayLabel = ba.guiName,
+                        Priority = pri,
+                        SupportsActionMode = false
+                    });
+                }
+            }
+
+            // Stable insertion sort by Priority ascending (zero allocations, preserves module order on ties)
+            for (int i = 1; i < output.Count; i++)
+            {
+                PartActionOption key = output[i];
+                int j = i - 1;
+                while (j >= 0 && output[j].Priority > key.Priority)
+                {
+                    output[j + 1] = output[j];
+                    j--;
+                }
+                output[j + 1] = key;
+            }
+        }
+
+        /// <summary>
+        /// Computes practical priority order for KSP part actions so the primary operational action
+        /// is auto-selected by default (e.g. Decouple on decouplers/engine plates, Toggle Engine on engines,
+        /// Deploy on fairings/parachutes, Undock on docking ports) and secondary/utility actions follow below.
+        /// </summary>
+        private static int ComputeActionPriority(PartModule pm, string modName, string actionName, string guiName, bool partHasEngine)
+        {
+            string act = actionName ?? string.Empty;
+            string gui = guiName ?? string.Empty;
+
+            // 1. Decouplers, separators, engine plates & hot-stage decouplers -> Decouple first
+            if (pm is ModuleDecouplerBase || ContainsCI(modName, "Decoupl"))
+            {
+                if (ContainsCI(act, "Decouple") || ContainsCI(gui, "Decouple")) return 10;
+                return 14;
+            }
+
+            // 2. Fairings & Parachutes -> Deploy first
+            if (pm is ModuleProceduralFairing || ContainsCI(modName, "Fairing"))
+            {
+                if (ContainsCI(act, "Deploy") || ContainsCI(gui, "Deploy")) return 10;
+                return 15;
+            }
+            if (pm is ModuleParachute || ContainsCI(modName, "Chute"))
+            {
+                if (ContainsCI(act, "Deploy") || ContainsCI(gui, "Deploy")) return 10;
+                if (ContainsCI(act, "Arm") || ContainsCI(gui, "Arm")) return 15;
+                if (ContainsCI(act, "Cut") || ContainsCI(gui, "Cut")) return 25;
+                return 26;
+            }
+
+            // 3. Engines (MultiModeEngine & ModuleEngines) -> Toggle Engine first, then Activate, Shutdown, Switch Mode
+            if (pm is MultiModeEngine)
+            {
+                if (string.Equals(act, "OnAction", StringComparison.Ordinal)) return 11;
+                if (string.Equals(act, "ActivateAction", StringComparison.Ordinal)) return 13;
+                if (string.Equals(act, "ShutdownAction", StringComparison.Ordinal)) return 14;
+                if (string.Equals(act, "ModeAction", StringComparison.Ordinal)) return 17;
+                return 20;
+            }
+            if (pm is ModuleEngines || ContainsCI(modName, "Engine"))
+            {
+                if (pm is ModuleGimbal || ContainsCI(modName, "Gimbal")) return ComputeGimbalPriority(act);
+                if (string.Equals(act, "OnAction", StringComparison.Ordinal) || ContainsCI(gui, "Toggle Engine")) return 12;
+                if (string.Equals(act, "ActivateAction", StringComparison.Ordinal) || ContainsCI(gui, "Activate Engine")) return 14;
+                if (string.Equals(act, "ShutdownAction", StringComparison.Ordinal) || ContainsCI(gui, "Shutdown Engine")) return 15;
+                if (string.Equals(act, "ToggleThrottle", StringComparison.Ordinal) || ContainsCI(gui, "Throttle")) return 28;
+                return 22;
+            }
+
+            // 4. Deployable solar panels, antennas, radiators
+            if (pm is ModuleDeployablePart || ContainsCI(modName, "Deployable"))
+            {
+                if (string.Equals(act, "ExtendPanelsAction", StringComparison.Ordinal) || ContainsCI(gui, "Toggle")) return 15;
+                if (string.Equals(act, "ExtendAction", StringComparison.Ordinal) || ContainsCI(gui, "Extend")) return 16;
+                if (string.Equals(act, "RetractAction", StringComparison.Ordinal) || ContainsCI(gui, "Retract")) return 17;
+                return 19;
+            }
+
+            // 5. Landing gear / legs & wheel brakes
+            if (string.Equals(modName, "ModuleWheelDeployment", StringComparison.Ordinal)) return 15;
+            if (string.Equals(modName, "ModuleWheelBrakes", StringComparison.Ordinal)) return 22;
+
+            // 6. Docking ports -> Undock, Decouple Node, Control From Here, Lock last
+            if (pm is ModuleDockingNode)
+            {
+                if (string.Equals(act, "UndockAction", StringComparison.Ordinal)) return 16;
+                if (string.Equals(act, "DecoupleAction", StringComparison.Ordinal)) return 17;
+                if (string.Equals(act, "MakeReferenceToggle", StringComparison.Ordinal)) return 24;
+                if (ContainsCI(act, "ToggleLocked")) return 70;
+                if (ContainsCI(act, "EngageLock")) return 71;
+                if (ContainsCI(act, "DisgageLock") || ContainsCI(act, "DisengageLock")) return 72;
+                return 35;
+            }
+
+            // 7. Generic animations (cargo bays, airbrakes, ladders, doors)
+            if (pm is ModuleAnimateGeneric) return 16;
+
+            // 8. Active radiators, RCS, generators, converters, harvesters, science, lights, reaction wheels
+            if (pm is ModuleActiveRadiator || ContainsCI(modName, "Radiator"))
+            {
+                if (ContainsCI(act, "Toggle") || ContainsCI(gui, "Toggle")) return 18;
+                if (ContainsCI(act, "Activate") || ContainsCI(gui, "Activate") || ContainsCI(gui, "Start")) return 19;
+                if (ContainsCI(act, "Shutdown") || ContainsCI(gui, "Shutdown") || ContainsCI(gui, "Stop")) return 20;
+                return 22;
+            }
+            if (pm is ModuleRCS) return 18;
+            if (pm is BaseConverter || pm is ModuleGenerator || ContainsCI(modName, "Reactor") || ContainsCI(modName, "Converter") || ContainsCI(modName, "Harvester"))
+            {
+                if (ContainsCI(act, "Toggle") || ContainsCI(gui, "Toggle")) return 18;
+                if (ContainsCI(act, "Start") || ContainsCI(act, "Activate") || ContainsCI(gui, "Start") || ContainsCI(gui, "Activate")) return 19;
+                if (ContainsCI(act, "Stop") || ContainsCI(act, "Shutdown") || ContainsCI(gui, "Stop") || ContainsCI(gui, "Shutdown")) return 20;
+                return 23;
+            }
+            if (pm is ModuleScienceExperiment)
+            {
+                if (ContainsCI(act, "Deploy") || ContainsCI(gui, "Observe") || ContainsCI(gui, "Log") || ContainsCI(gui, "Run")) return 18;
+                if (ContainsCI(act, "Reset")) return 24;
+                return 22;
+            }
+            if (pm is ModuleLight)
+            {
+                if (string.Equals(act, "ToggleLightAction", StringComparison.Ordinal)) return 20;
+                if (string.Equals(act, "LightOnAction", StringComparison.Ordinal)) return 21;
+                if (string.Equals(act, "LightOffAction", StringComparison.Ordinal)) return 22;
+                return 23;
+            }
+            if (pm is ModuleReactionWheel)
+            {
+                if (string.Equals(act, "Toggle", StringComparison.Ordinal)) return 20;
+                if (string.Equals(act, "Activate", StringComparison.Ordinal)) return 21;
+                if (string.Equals(act, "Deactivate", StringComparison.Ordinal)) return 22;
+                return 25;
+            }
+            if (pm is ModuleDataTransmitter) return 22;
+            if (pm is ModuleCommand)
+            {
+                if (string.Equals(act, "MakeReferenceToggle", StringComparison.Ordinal)) return 25;
+                if (string.Equals(act, "HibernateToggle", StringComparison.Ordinal)) return 28;
+                return 30;
+            }
+
+            // Secondary / auxiliary modules
+            if (pm is ModuleJettison) return partHasEngine ? 65 : 35;
+            if (pm is ModuleGimbal || ContainsCI(modName, "Gimbal")) return ComputeGimbalPriority(act);
+            if (pm is ModuleToggleCrossfeed)
+            {
+                if (string.Equals(act, "ToggleAction", StringComparison.Ordinal)) return 60;
+                if (string.Equals(act, "EnableAction", StringComparison.Ordinal)) return 61;
+                if (string.Equals(act, "DisableAction", StringComparison.Ordinal)) return 62;
+                return 63;
+            }
+            if (pm is ModuleColorChanger) return 75;
+            if (pm is ModuleSmartBlocks) return 80;
+
+            // Heuristic fallback for modded PartModules
+            if (ContainsCI(act, "Decouple") || ContainsCI(act, "Undock") || ContainsCI(act, "Deploy") || ContainsCI(gui, "Decouple") || ContainsCI(gui, "Deploy")) return 22;
+            if (ContainsCI(act, "Toggle") || ContainsCI(gui, "Toggle")) return 30;
+            if (ContainsCI(act, "Activate") || ContainsCI(act, "Start") || ContainsCI(act, "Extend") || ContainsCI(act, "Enable") || ContainsCI(act, "Open")) return 32;
+            if (ContainsCI(act, "Shutdown") || ContainsCI(act, "Stop") || ContainsCI(act, "Retract") || ContainsCI(act, "Disable") || ContainsCI(act, "Close")) return 34;
+            return 45;
+        }
+
+        private static int ComputeGimbalPriority(string act)
+        {
+            if (string.Equals(act, "ToggleAction", StringComparison.Ordinal)) return 50;
+            if (string.Equals(act, "LockAction", StringComparison.Ordinal)) return 51;
+            if (string.Equals(act, "FreeAction", StringComparison.Ordinal)) return 52;
+            if (string.Equals(act, "TogglePitchAction", StringComparison.Ordinal)) return 56;
+            if (string.Equals(act, "ToggleYawAction", StringComparison.Ordinal)) return 57;
+            if (string.Equals(act, "ToggleRollAction", StringComparison.Ordinal)) return 58;
+            return 59;
+        }
+
+        private static bool ActionSupportsMode(PartModule pm, string modName, string actionName, string guiName)
+        {
+            if (pm is ModuleDeployablePart)
+                return string.Equals(actionName, "ExtendPanelsAction", StringComparison.Ordinal);
+            if (pm is ModuleLight)
+                return string.Equals(actionName, "ToggleLightAction", StringComparison.Ordinal);
+            if (pm is ModuleAnimateGeneric)
+                return string.Equals(actionName, "ToggleAction", StringComparison.Ordinal);
+            if (pm is ModuleColorChanger)
+                return string.Equals(actionName, "ToggleAction", StringComparison.Ordinal);
+            if (pm is ModuleGenerator)
+                return string.Equals(actionName, "ToggleAction", StringComparison.Ordinal);
+            if (pm is ModuleSmartBlocks)
+                return string.Equals(actionName, "ToggleMasterArmedAction", StringComparison.Ordinal);
+
+            return ActionSupportsModeByName(modName, actionName, guiName);
+        }
+
+        /// <summary>
+        /// Returns true only when the KSP action genuinely reads KSPActionParam.type (Activate / Deactivate / Toggle).
+        /// One-shot actions (Decouple, Deploy, Activate, Shutdown) and blind toggles (ModuleEngines.OnAction, ModuleRCS)
+        /// ignore param.type, so hiding the ACT|DEACT|TOG pill keeps the card clean and unambiguous.
+        /// </summary>
+        public static bool ActionSupportsModeByName(string modName, string actionName, string guiName)
+        {
+            if (string.IsNullOrEmpty(actionName)) return false;
+            if (string.Equals(modName, "__PART__", StringComparison.Ordinal)) return false;
+
+            // Verified stock modules that branch on KSPActionParam.type
+            if (string.Equals(actionName, "ExtendPanelsAction", StringComparison.Ordinal)) return true;
+            if (string.Equals(actionName, "ToggleLightAction", StringComparison.Ordinal)) return true;
+            if (string.Equals(modName, "ModuleAnimateGeneric", StringComparison.Ordinal) &&
+                string.Equals(actionName, "ToggleAction", StringComparison.Ordinal)) return true;
+            if (string.Equals(modName, "ModuleColorChanger", StringComparison.Ordinal) &&
+                string.Equals(actionName, "ToggleAction", StringComparison.Ordinal)) return true;
+            if (string.Equals(modName, "ModuleGenerator", StringComparison.Ordinal) &&
+                string.Equals(actionName, "ToggleAction", StringComparison.Ordinal)) return true;
+            if (string.Equals(modName, "ModuleWheelDeployment", StringComparison.Ordinal) &&
+                string.Equals(actionName, "ActionToggle", StringComparison.Ordinal)) return true;
+            if (string.Equals(modName, "ModuleWheelBrakes", StringComparison.Ordinal) &&
+                string.Equals(actionName, "BrakeAction", StringComparison.Ordinal)) return true;
+            if (string.Equals(modName, "ModuleSmartBlocks", StringComparison.Ordinal) &&
+                string.Equals(actionName, "ToggleMasterArmedAction", StringComparison.Ordinal)) return true;
+
+            // Verified stock modules whose actions ignore KSPActionParam.type (one-shot or blind toggle)
+            if (string.Equals(modName, "ModuleDecouple", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleAnchoredDecoupler", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleHotStageDecoupler", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleEngines", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleEnginesFX", StringComparison.Ordinal) ||
+                string.Equals(modName, "MultiModeEngine", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleProceduralFairing", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleParachute", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleJettison", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleDockingNode", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleRCS", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleRCSFX", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleGimbal", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleEngineGimbal", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleReactionWheel", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleActiveRadiator", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleResourceConverter", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleResourceHarvester", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleToggleCrossfeed", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleDataTransmitter", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleCommand", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleScienceExperiment", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleDeployableSolarPanel", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleDeployableAntenna", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleDeployableRadiator", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleDeployablePart", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleLight", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleGenerator", StringComparison.Ordinal) ||
+                string.Equals(modName, "ModuleSmartBlocks", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            // Conservative heuristic for unknown modded modules: show mode pill only on ambiguous Toggle actions
+            if (ContainsCI(actionName, "Decouple") || ContainsCI(actionName, "Undock") ||
+                ContainsCI(actionName, "Deploy") || ContainsCI(actionName, "Cut") ||
+                ContainsCI(actionName, "Jettison") || ContainsCI(actionName, "Activate") ||
+                ContainsCI(actionName, "Shutdown") || ContainsCI(actionName, "Start") ||
+                ContainsCI(actionName, "Stop") || ContainsCI(actionName, "Enable") ||
+                ContainsCI(actionName, "Disable") || ContainsCI(actionName, "Extend") ||
+                ContainsCI(actionName, "Retract") || ContainsCI(actionName, "Lock") ||
+                ContainsCI(actionName, "Free") || ContainsCI(actionName, "Reset"))
+            {
+                return false;
+            }
+
+            return ContainsCI(actionName, "Toggle") || ContainsCI(guiName, "Toggle");
+        }
+
+        private static bool ContainsCI(string haystack, string needle)
+        {
+            return !string.IsNullOrEmpty(haystack) &&
+                   haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static string BuildHoverLabel(Part p, int symTotal, PartFilterKind filter)
@@ -681,7 +979,9 @@ namespace SmartBlocks.UI
                 for (int i = 0; i < p.Actions.Count; i++)
                 {
                     BaseAction ba = p.Actions[i];
-                    if (ba != null && ba.active && !string.IsNullOrEmpty(ba.guiName)) total++;
+                    if (ba != null && ba.active && !string.IsNullOrEmpty(ba.guiName) &&
+                        !IsSameVesselInteractionAction("__PART__", ba.name))
+                        total++;
                 }
             }
             if (p.Modules != null)

@@ -252,6 +252,13 @@ namespace SmartBlocks.UI
                 _instance.CloseInternal(immediateUnlock: true);
         }
 
+        public static void NotifyModuleTargetsRefreshed(ModuleSmartBlocks module)
+        {
+            if (_instance != null && _instance._isOpen && _instance._activeModule == module &&
+                !_instance._partPicker.IsPicking && !_instance.IsTypingInOurInputField())
+                _instance.RebuildAll(preserveScroll: true);
+        }
+
         private void OnHideUI()
         {
             _f2Hidden = true;
@@ -270,6 +277,7 @@ namespace SmartBlocks.UI
 
             _partPicker.CancelPick(immediateUnlock: true);
             _activeModule = module;
+            _activeModule.SyncAllTargetsWithCurrentCraft();
             _isOpen = true;
             _confirmDeleteProgId = -1;
             ClosePopover();
@@ -631,6 +639,7 @@ namespace SmartBlocks.UI
                 TMP_InputField.ContentType.Standard, TextAlignmentOptions.MidlineLeft, 36);
             SmartBlocksTheme.SetTopLeft(_progNameInp.GetComponent<RectTransform>(), 10f, 5f, 188f, RowCtrlH);
             _progNameInp.onValueChanged.AddListener(OnProgramNameChanged);
+            _progNameInp.onEndEdit.AddListener(_ => _activeModule?.NotifyProgramsChanged());
 
             // Execution Mode Segmented Control (ONCE | REPEAT)
             var modeTrack = SmartBlocksTheme.CreatePanel("ModeTrack", tbBg.transform, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
@@ -1126,7 +1135,8 @@ namespace SmartBlocks.UI
 
             if (prog.Conditions.Count == 0)
             {
-                BuildEmptyZoneWell("NO CONDITIONS");
+                BuildEmptyZoneWell("+ ADD CONDITION", rt =>
+                    ToggleAnchoredPopover("add_cond", rt, false, () => OpenAddConditionPopover(prog)));
                 return;
             }
 
@@ -1138,7 +1148,7 @@ namespace SmartBlocks.UI
         {
             bool needsPart = ConditionNeedsPartRow(c);
             bool hasMismatch = needsPart && c.Type == ConditionType.Resource && c.TargetPart.HasTarget && IsSpecificPartResourceMismatch(c);
-            bool missingPart = needsPart && !c.TargetPart.HasTarget;
+            bool missingPart = needsPart && (!c.TargetPart.HasTarget || IsPartMissingInEditor(c.TargetPart));
             bool inFlight = HighLogic.LoadedSceneIsFlight;
 
             float totalH = 30f + (needsPart ? 28f : 0f) + (hasMismatch ? 26f : 0f);
@@ -1199,6 +1209,7 @@ namespace SmartBlocks.UI
                     SmartBlocksTheme.CreateIconButton("MoveDn", cardGo.transform, SmartBlocksGlyph.ArrowDown, () =>
                     {
                         Swap(prog.Conditions, index, index + 1);
+                        _activeModule.NotifyProgramsChanged();
                         ClosePopover();
                         RebuildWorkspace(preserveScroll: true);
                     }, out var dnBg,
@@ -1212,6 +1223,7 @@ namespace SmartBlocks.UI
                     SmartBlocksTheme.CreateIconButton("MoveUp", cardGo.transform, SmartBlocksGlyph.ArrowUp, () =>
                     {
                         Swap(prog.Conditions, index, index - 1);
+                        _activeModule.NotifyProgramsChanged();
                         ClosePopover();
                         RebuildWorkspace(preserveScroll: true);
                     }, out var upBg,
@@ -1243,7 +1255,7 @@ namespace SmartBlocks.UI
             if (needsPart)
             {
                 BuildPartTargetSubRow(cardGo.transform, subY, hasMismatch ? 28f : 27f, c.TargetPart, GetPartFilterForCondition(c), c, null,
-                    pickedPart => SyncConditionResourceToPart(c, pickedPart));
+                    pickedPart => SyncConditionResourceToPart(c, pickedPart, notify: false));
                 subY += 28f;
             }
 
@@ -1339,11 +1351,18 @@ namespace SmartBlocks.UI
                         "CHECK SCOPE", BlockLabels.ResourceScopes, c.SubMode, 3, sel =>
                         {
                             c.SubMode = sel;
-                            if ((ResourceScope)sel == ResourceScope.SpecificPart && c.TargetPart.HasTarget)
+                            if ((ResourceScope)sel == ResourceScope.SpecificPart)
                             {
-                                SmartBlocksPartPicker.ResolvePartsForCurrentScene(_activeModule, c.TargetPart, _resolveCheckScratch);
-                                if (_resolveCheckScratch.Count > 0)
-                                    SyncConditionResourceToPart(c, _resolveCheckScratch[0]);
+                                if (c.TargetPart.HasTarget)
+                                {
+                                    SmartBlocksPartPicker.ResolvePartsForCurrentScene(_activeModule, c.TargetPart, _resolveCheckScratch);
+                                    if (_resolveCheckScratch.Count > 0)
+                                        SyncConditionResourceToPart(c, _resolveCheckScratch[0], notify: false);
+                                }
+                                else
+                                {
+                                    StartPickMode(c.TargetPart, PartFilterKind.HasResources, picked => SyncConditionResourceToPart(c, picked, notify: false));
+                                }
                             }
                         });
                     x += 62f;
@@ -1368,7 +1387,10 @@ namespace SmartBlocks.UI
                     {
                         c.SubMode2 = v;
                         _activeModule.NotifyProgramsChanged();
-                        RebuildAll(preserveScroll: true);
+                        if ((SrbScope)v == SrbScope.SpecificPart && !c.TargetPart.HasTarget)
+                            StartPickMode(c.TargetPart, PartFilterKind.IsSRB, null);
+                        else
+                            RebuildAll(preserveScroll: true);
                     });
                     x += 88f;
                     BuildOptionDropdown(parent, x, y, 126f, "c_srb_" + idx, BlockLabels.SrbModes[c.SubMode].ToUpperInvariant(),
@@ -1397,7 +1419,12 @@ namespace SmartBlocks.UI
                 case ConditionType.FlightEvent:
                 {
                     BuildOptionDropdown(parent, x, y, 124f, "c_fe_" + idx, BlockLabels.FlightEventNames[c.SubMode].ToUpperInvariant(),
-                        "FLIGHT EVENT", BlockLabels.FlightEventNames, c.SubMode, 2, sel => c.SubMode = sel);
+                        "FLIGHT EVENT", BlockLabels.FlightEventNames, c.SubMode, 2, sel =>
+                        {
+                            c.SubMode = sel;
+                            if ((FlightEventKind)sel == FlightEventKind.OnPartDetached && !c.TargetPart.HasTarget)
+                                StartPickMode(c.TargetPart, PartFilterKind.AnyPart, null);
+                        });
                     x += 128f;
                     FlightEventKind fk = (FlightEventKind)c.SubMode;
                     if (fk == FlightEventKind.OnStageNumberReached)
@@ -1537,6 +1564,7 @@ namespace SmartBlocks.UI
             _delayCancelBtn = SmartBlocksTheme.CreateButton("CancelFalseBtn", cardGo.transform, "CANCEL IF FALSE", 7.5f, () =>
             {
                 prog.CancelDelayIfFalse = !prog.CancelDelayIfFalse;
+                _activeModule.NotifyProgramsChanged();
                 RefreshDelayCancelToggle(prog.CancelDelayIfFalse);
             }, out var cBg, out var cLbl, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false);
             SmartBlocksTheme.Stretch(cLbl.rectTransform, 8f, 0f, 18f, 0f);
@@ -1607,7 +1635,8 @@ namespace SmartBlocks.UI
 
             if (prog.Actions.Count == 0)
             {
-                BuildEmptyZoneWell("NO ACTIONS");
+                BuildEmptyZoneWell("+ ADD ACTION", rt =>
+                    ToggleAnchoredPopover("add_act", rt, false, () => OpenAddActionPopover(prog)));
                 return;
             }
 
@@ -1618,7 +1647,7 @@ namespace SmartBlocks.UI
         private void BuildActionCard(BlockProgram prog, ActionBlock a, int index)
         {
             bool needsPart = a.Type == ActionType.PartFuelFlow || a.Type == ActionType.PartAction;
-            bool missingPart = needsPart && (!a.TargetPart.HasTarget || (a.Type == ActionType.PartAction && string.IsNullOrEmpty(a.ActionName)));
+            bool missingPart = needsPart && (!a.TargetPart.HasTarget || IsPartMissingInEditor(a.TargetPart) || (a.Type == ActionType.PartAction && string.IsNullOrEmpty(a.ActionName)));
 
             float totalH = 30f + (needsPart ? 28f : 0f);
             var cardGo = SmartBlocksTheme.CreateUIObject("ActCard_" + index, _workspaceContent);
@@ -1660,6 +1689,7 @@ namespace SmartBlocks.UI
                     SmartBlocksTheme.CreateIconButton("MoveDn", cardGo.transform, SmartBlocksGlyph.ArrowDown, () =>
                     {
                         Swap(prog.Actions, index, index + 1);
+                        _activeModule.NotifyProgramsChanged();
                         ClosePopover();
                         RebuildWorkspace(preserveScroll: true);
                     }, out var dnBg,
@@ -1673,6 +1703,7 @@ namespace SmartBlocks.UI
                     SmartBlocksTheme.CreateIconButton("MoveUp", cardGo.transform, SmartBlocksGlyph.ArrowUp, () =>
                     {
                         Swap(prog.Actions, index, index - 1);
+                        _activeModule.NotifyProgramsChanged();
                         ClosePopover();
                         RebuildWorkspace(preserveScroll: true);
                     }, out var upBg,
@@ -1685,7 +1716,7 @@ namespace SmartBlocks.UI
             if (needsPart)
             {
                 PartFilterKind flt = a.Type == ActionType.PartAction ? PartFilterKind.HasActions : PartFilterKind.HasResourcesOrCrossfeed;
-                Action<Part> onPick = a.Type == ActionType.PartAction ? (Action<Part>)(p => AutoSelectFirstPartAction(a, p)) : null;
+                Action<Part> onPick = a.Type == ActionType.PartAction ? (Action<Part>)(p => AutoSelectSmartPartAction(a, p, notify: false)) : null;
                 BuildPartTargetSubRow(cardGo.transform, 30f, 27f, a.TargetPart, flt, null, a, onPick);
             }
         }
@@ -1747,6 +1778,7 @@ namespace SmartBlocks.UI
                         a.FloatParam = 0f;
                         a.SyncUiFloatBuffer();
                         SmartBlocksTheme.SetInputTextQuiet(thrInp, "0");
+                        _activeModule?.NotifyProgramsChanged();
                         RefreshThrottleSegs();
                     }, out var bg0, out l0);
                     SmartBlocksTheme.SetTopLeft(bg0.rectTransform, 2f, 2f, 30f, 18f);
@@ -1756,6 +1788,7 @@ namespace SmartBlocks.UI
                         a.FloatParam = 50f;
                         a.SyncUiFloatBuffer();
                         SmartBlocksTheme.SetInputTextQuiet(thrInp, "50");
+                        _activeModule?.NotifyProgramsChanged();
                         RefreshThrottleSegs();
                     }, out var bg50, out l50);
                     SmartBlocksTheme.SetTopLeft(bg50.rectTransform, 34f, 2f, 34f, 18f);
@@ -1765,6 +1798,7 @@ namespace SmartBlocks.UI
                         a.FloatParam = 100f;
                         a.SyncUiFloatBuffer();
                         SmartBlocksTheme.SetInputTextQuiet(thrInp, "100");
+                        _activeModule?.NotifyProgramsChanged();
                         RefreshThrottleSegs();
                     }, out var bg100, out l100);
                     SmartBlocksTheme.SetTopLeft(bg100.rectTransform, 70f, 2f, 38f, 18f);
@@ -1855,6 +1889,7 @@ namespace SmartBlocks.UI
                             TMP_InputField.ContentType.Standard, TextAlignmentOptions.MidlineLeft, 80);
                         SmartBlocksTheme.SetTopLeft(msgInp.GetComponent<RectTransform>(), x, y, 186f, RowCtrlH);
                         msgInp.onValueChanged.AddListener(s => a.TextParam = s ?? string.Empty);
+                        msgInp.onEndEdit.AddListener(_ => _activeModule?.NotifyProgramsChanged());
                     }
                     break;
                 }
@@ -1866,6 +1901,10 @@ namespace SmartBlocks.UI
                         : (a.TargetPart.HasTarget ? "CHOOSE ACTION" : "PICK PART FIRST");
                     string key = "a_pa_" + idx;
                     bool err = a.TargetPart.HasTarget && string.IsNullOrEmpty(a.ActionName);
+                    bool showMode = a.TargetPart.HasTarget &&
+                                    !string.IsNullOrEmpty(a.ActionName) &&
+                                    SmartBlocksPartPicker.ActionSupportsModeByName(a.ActionModuleName, a.ActionName, a.ActionGuiName);
+
                     Button paBtn = null;
                     paBtn = SmartBlocksTheme.CreateDropdownButton("PartActBtn", parent, actLbl, 7.6f, _openPopoverKey == key, err, () =>
                     {
@@ -1875,18 +1914,21 @@ namespace SmartBlocks.UI
                         }
                         else
                         {
-                            StartPickMode(a.TargetPart, PartFilterKind.HasActions, picked => AutoSelectFirstPartAction(a, picked));
+                            StartPickMode(a.TargetPart, PartFilterKind.HasActions, picked => AutoSelectSmartPartAction(a, picked, notify: false));
                         }
                     }, out var paBg, out _);
-                    SmartBlocksTheme.SetTopLeft(paBg.rectTransform, x, y, 184f, RowCtrlH);
-                    x += 188f;
+                    SmartBlocksTheme.SetTopLeft(paBg.rectTransform, x, y, showMode ? 184f : 272f, RowCtrlH);
 
-                    BuildSegmented3(parent, x, y, "ACT", "DEACT", "TOG", 38f, 48f, 38f, RowCtrlH, a.SubMode, v =>
+                    if (showMode)
                     {
-                        a.SubMode = v;
-                        _activeModule.NotifyProgramsChanged();
-                        RebuildWorkspace(preserveScroll: true);
-                    });
+                        x += 188f;
+                        BuildSegmented3(parent, x, y, "ACT", "DEACT", "TOG", 38f, 48f, 38f, RowCtrlH, a.SubMode, v =>
+                        {
+                            a.SubMode = v;
+                            _activeModule.NotifyProgramsChanged();
+                            RebuildWorkspace(preserveScroll: true);
+                        });
+                    }
                     break;
                 }
             }
@@ -1959,8 +2001,15 @@ namespace SmartBlocks.UI
                 Button chipBtn = null;
                 chipBtn = SmartBlocksTheme.CreateButton("PartChip", well.transform, label, 7.6f, () =>
                 {
-                    ToggleAnchoredPopover(listKey, chipBtn.GetComponent<RectTransform>(), false, () =>
-                        OpenPartListPopover(target, filter, condOwner, actOwner));
+                    if (!alive)
+                    {
+                        StartPickMode(target, filter, onPicked);
+                    }
+                    else
+                    {
+                        ToggleAnchoredPopover(listKey, chipBtn.GetComponent<RectTransform>(), false, () =>
+                            OpenPartListPopover(target, filter, condOwner, actOwner));
+                    }
                 }, out var chipBg, out _, TextAlignmentOptions.MidlineLeft, alive ? FontStyles.Normal : FontStyles.Bold, true);
                 SmartBlocksTheme.SetTopLeft(chipBg.rectTransform, 121f, 4f, chipW, 20f);
 
@@ -2171,10 +2220,22 @@ namespace SmartBlocks.UI
                     ActionType t = items[r + c];
                     var btn = SmartBlocksTheme.CreateButton("AA_" + t, _popoverBodyRt, BlockLabels.ActionNames[(int)t].ToUpperInvariant(), 7.6f, () =>
                     {
-                        prog.Actions.Add(ActionBlock.CreateDefault(t));
+                        ActionBlock created = ActionBlock.CreateDefault(t);
+                        prog.Actions.Add(created);
                         _activeModule.NotifyProgramsChanged();
                         ClosePopover();
-                        RebuildAll(preserveScroll: true);
+                        if (t == ActionType.PartAction)
+                        {
+                            StartPickMode(created.TargetPart, PartFilterKind.HasActions, picked => AutoSelectSmartPartAction(created, picked, notify: false));
+                        }
+                        else if (t == ActionType.PartFuelFlow)
+                        {
+                            StartPickMode(created.TargetPart, PartFilterKind.HasResourcesOrCrossfeed, null);
+                        }
+                        else
+                        {
+                            RebuildAll(preserveScroll: true);
+                        }
                     }, out var bg, out _, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, true);
                     SmartBlocksTheme.SetTopLeft(bg.rectTransform, c * (colW + gap), y, colW, 23f);
                 }
@@ -2206,7 +2267,8 @@ namespace SmartBlocks.UI
                         ClosePopover();
                         onSelect?.Invoke(captured);
                         _activeModule.NotifyProgramsChanged();
-                        RebuildAll(preserveScroll: true);
+                        if (!_partPicker.IsPicking)
+                            RebuildAll(preserveScroll: true);
                     }, out var bg, out _, cols >= 4 ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineLeft, FontStyles.Bold, true);
 
                     if (sel)
@@ -2315,9 +2377,9 @@ namespace SmartBlocks.UI
                         bool hasSym = capturedPart.symmetryCounterparts != null && capturedPart.symmetryCounterparts.Count > 0;
                         target.SetFromPart(capturedPart, hasSym);
                         if (condOwner != null && condOwner.Type == ConditionType.Resource)
-                            SyncConditionResourceToPart(condOwner, capturedPart);
+                            SyncConditionResourceToPart(condOwner, capturedPart, notify: false);
                         if (actOwner != null && actOwner.Type == ActionType.PartAction)
-                            AutoSelectFirstPartAction(actOwner, capturedPart);
+                            AutoSelectSmartPartAction(actOwner, capturedPart, notify: false);
                         _activeModule.NotifyProgramsChanged();
                         ClosePopover();
                         RebuildAll(preserveScroll: true);
@@ -2384,6 +2446,7 @@ namespace SmartBlocks.UI
                         a.IntParam = captured.ModuleOrdinal;
                         a.ActionName = captured.ActionName;
                         a.ActionGuiName = captured.DisplayLabel;
+                        if (!captured.SupportsActionMode) a.SubMode = 0;
                         _activeModule.NotifyProgramsChanged();
                         ClosePopover();
                         RebuildAll(preserveScroll: true);
@@ -2479,6 +2542,7 @@ namespace SmartBlocks.UI
                 BuildPopoverToggleRow("STOP WARP ON TRIGGER", sel.AutoStopWarp, popW - 12f, y, () =>
                 {
                     sel.AutoStopWarp = !sel.AutoStopWarp;
+                    _activeModule.NotifyProgramsChanged();
                     OpenOptionsPopoverRebuild();
                 });
                 y += 26f;
@@ -2559,12 +2623,17 @@ namespace SmartBlocks.UI
             seam.gameObject.AddComponent<LayoutElement>().preferredHeight = 1f;
         }
 
-        private void BuildEmptyZoneWell(string text)
+        private void BuildEmptyZoneWell(string text, Action<RectTransform> onClick)
         {
-            var well = SmartBlocksTheme.CreatePanel("EmptyWell", _workspaceContent, SmartBlocksTheme.WellBg, SmartBlocksTheme.LineSoft, 1f, false);
-            well.gameObject.AddComponent<LayoutElement>().preferredHeight = 26f;
-            var lbl = SmartBlocksTheme.CreateText("Lbl", well.transform, text, 7.6f, SmartBlocksTheme.FgDim, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            SmartBlocksTheme.Stretch(lbl.rectTransform, 10f, 0f, 10f, 0f);
+            SmartBlocksVectorGraphic wellBg = null;
+            var btn = SmartBlocksTheme.CreateButton("EmptyWell", _workspaceContent, text, 7.6f, () =>
+            {
+                if (wellBg != null) onClick?.Invoke(wellBg.rectTransform);
+            }, out wellBg, out _, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false);
+            btn.gameObject.AddComponent<LayoutElement>().preferredHeight = 26f;
+            SmartBlocksTheme.StyleButton(btn,
+                SmartBlocksTheme.WellBg, SmartBlocksTheme.LineSoft, SmartBlocksTheme.FgMuted,
+                SmartBlocksTheme.Surface1, SmartBlocksTheme.AccentLine, SmartBlocksTheme.Accent);
         }
 
         private void BuildOptionDropdown(
@@ -3085,7 +3154,7 @@ namespace SmartBlocks.UI
             });
         }
 
-        private void SyncConditionResourceToPart(ConditionBlock c, Part pickedPart)
+        private void SyncConditionResourceToPart(ConditionBlock c, Part pickedPart, bool notify = true)
         {
             if (c == null || c.Type != ConditionType.Resource || pickedPart == null) return;
             if (!SmartBlocksPartPicker.HasValidResource(pickedPart, c.ResourceName))
@@ -3095,22 +3164,52 @@ namespace SmartBlocks.UI
                 {
                     c.ResourceName = best;
                     c.InvalidateResourceCache();
-                    _activeModule?.NotifyProgramsChanged();
+                    if (notify) _activeModule?.NotifyProgramsChanged();
                 }
             }
         }
 
-        private void AutoSelectFirstPartAction(ActionBlock a, Part pickedPart)
+        private void AutoSelectSmartPartAction(ActionBlock a, Part pickedPart, bool notify = true)
         {
             if (a == null || pickedPart == null) return;
             SmartBlocksPartPicker.CollectPartActions(pickedPart, _cachedPartActions);
             if (_cachedPartActions.Count > 0)
             {
-                PartActionOption first = _cachedPartActions[0];
-                a.ActionModuleName = first.ModuleName;
-                a.IntParam = first.ModuleOrdinal;
-                a.ActionName = first.ActionName;
-                a.ActionGuiName = first.DisplayLabel;
+                int chosenIdx = 0;
+
+                // When replacing a part (e.g. re-picking a [MISSING] part), preserve the user's previous
+                // action if the newly picked part supports the exact same action!
+                if (!string.IsNullOrEmpty(a.ActionName))
+                {
+                    int fallbackMatch = -1;
+                    for (int i = 0; i < _cachedPartActions.Count; i++)
+                    {
+                        PartActionOption opt = _cachedPartActions[i];
+                        if (!string.Equals(opt.ActionName, a.ActionName, StringComparison.Ordinal)) continue;
+                        if (string.Equals(opt.ModuleName, a.ActionModuleName, StringComparison.Ordinal) &&
+                            opt.ModuleOrdinal == a.IntParam)
+                        {
+                            chosenIdx = i;
+                            fallbackMatch = -1;
+                            break;
+                        }
+                        if (fallbackMatch < 0) fallbackMatch = i;
+                    }
+                    if (fallbackMatch >= 0) chosenIdx = fallbackMatch;
+                }
+
+                PartActionOption chosen = _cachedPartActions[chosenIdx];
+                bool preserved = !string.IsNullOrEmpty(a.ActionName) &&
+                                 string.Equals(a.ActionName, chosen.ActionName, StringComparison.Ordinal);
+
+                a.ActionModuleName = chosen.ModuleName;
+                a.IntParam = chosen.ModuleOrdinal;
+                a.ActionName = chosen.ActionName;
+                a.ActionGuiName = chosen.DisplayLabel;
+                if (!chosen.SupportsActionMode)
+                    a.SubMode = 0; // Activate (safe for one-shot actions like DeployFairingAction)
+                else if (!preserved)
+                    a.SubMode = 2; // Toggle default for 3-mode toggles (solar panels, cargo bays, lights)
             }
             else
             {
@@ -3119,7 +3218,14 @@ namespace SmartBlocks.UI
                 a.ActionName = string.Empty;
                 a.ActionGuiName = string.Empty;
             }
-            _activeModule?.NotifyProgramsChanged();
+            if (notify) _activeModule?.NotifyProgramsChanged();
+        }
+
+        private bool IsPartMissingInEditor(PartTargetRef target)
+        {
+            if (!HighLogic.LoadedSceneIsEditor || target == null || !target.HasTarget) return false;
+            SmartBlocksPartPicker.ResolvePartsForCurrentScene(_activeModule, target, _resolveCheckScratch);
+            return _resolveCheckScratch.Count == 0;
         }
 
         private bool IsSpecificPartResourceMismatch(ConditionBlock c)
@@ -3145,20 +3251,36 @@ namespace SmartBlocks.UI
         {
             issue = null;
             if (prog == null || !prog.Enabled) return false;
+
+            // Fresh blank program (0 IF & 0 THEN): stay calm without noisy amber FIX warning
+            if (prog.Conditions.Count == 0 && prog.Actions.Count == 0) return false;
+
             if (prog.Conditions.Count == 0) { issue = "! ADD AT LEAST ONE IF CONDITION"; return true; }
             if (prog.Actions.Count == 0) { issue = "! ADD AT LEAST ONE THEN ACTION"; return true; }
             for (int i = 0; i < prog.Conditions.Count; i++)
             {
                 ConditionBlock c = prog.Conditions[i];
-                if (ConditionNeedsPartRow(c) && !c.TargetPart.HasTarget) { issue = "! SELECT TARGET PART IN IF"; return true; }
+                if (ConditionNeedsPartRow(c))
+                {
+                    if (!c.TargetPart.HasTarget) { issue = "! SELECT TARGET PART IN IF"; return true; }
+                    if (IsPartMissingInEditor(c.TargetPart)) { issue = "! TARGET PART MISSING IN IF"; return true; }
+                }
                 if (IsSpecificPartResourceMismatch(c)) { issue = "! RESOURCE MISMATCH ON TARGET TANK"; return true; }
             }
             for (int i = 0; i < prog.Actions.Count; i++)
             {
                 ActionBlock a = prog.Actions[i];
-                if (a.Type == ActionType.PartAction && !a.TargetPart.HasTarget) { issue = "! SELECT TARGET PART IN THEN"; return true; }
-                if (a.Type == ActionType.PartAction && string.IsNullOrEmpty(a.ActionName)) { issue = "! CHOOSE PART ACTION IN THEN"; return true; }
-                if (a.Type == ActionType.PartFuelFlow && !a.TargetPart.HasTarget) { issue = "! SELECT TARGET TANK IN THEN"; return true; }
+                if (a.Type == ActionType.PartAction)
+                {
+                    if (!a.TargetPart.HasTarget) { issue = "! SELECT TARGET PART IN THEN"; return true; }
+                    if (IsPartMissingInEditor(a.TargetPart)) { issue = "! TARGET PART MISSING IN THEN"; return true; }
+                    if (string.IsNullOrEmpty(a.ActionName)) { issue = "! CHOOSE PART ACTION IN THEN"; return true; }
+                }
+                else if (a.Type == ActionType.PartFuelFlow)
+                {
+                    if (!a.TargetPart.HasTarget) { issue = "! SELECT TARGET TANK IN THEN"; return true; }
+                    if (IsPartMissingInEditor(a.TargetPart)) { issue = "! TARGET TANK MISSING IN THEN"; return true; }
+                }
             }
             return false;
         }
