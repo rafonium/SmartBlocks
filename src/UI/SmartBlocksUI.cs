@@ -430,7 +430,7 @@ namespace SmartBlocks.UI
                     _lastTipValid = valid;
                     _cursorTipLbl.text = tip;
                     _cursorTipLbl.color = valid ? SmartBlocksTheme.Fg : SmartBlocksTheme.Danger;
-                    _cursorTipBg.BorderColor = valid ? SmartBlocksTheme.Ok : SmartBlocksTheme.Danger;
+                    _cursorTipBg.BorderColor = Color.clear;
                     _cursorTipBg.SetVerticesDirty();
                     float tw = Mathf.Clamp(_cursorTipLbl.preferredWidth + 16f, 80f, 340f);
                     _cursorTipRt.sizeDelta = new Vector2(tw, 22f);
@@ -522,18 +522,15 @@ namespace SmartBlocks.UI
 
             _windowBg = _windowGo.AddComponent<SmartBlocksVectorGraphic>();
             _windowBg.FillColor = SmartBlocksTheme.PopupBg;
-            _windowBg.BorderColor = SmartBlocksTheme.LineStrong;
+            _windowBg.BorderColor = Color.clear;
             _windowBg.BorderThickness = 1f;
             _windowBg.raycastTarget = true;
 
             // -----------------------------------------------------------------
-            // TOP HEADER BAR (28 px, Surface1, draggable — VectorHUD PopupFrame)
+            // TOP HEADER BAR (28 px, Surface1, draggable — borderless stepped matte)
             // -----------------------------------------------------------------
-            var headerBg = SmartBlocksTheme.CreatePanel("Header", _windowGo.transform, SmartBlocksTheme.Surface1, SmartBlocksTheme.Line, 1f, true);
-            headerBg.BorderTop = false;
-            headerBg.BorderLeft = false;
-            headerBg.BorderRight = false;
-            SmartBlocksTheme.SetTopLeft(headerBg.rectTransform, 1f, 1f, WinWidth - 2f, HeaderH - 1f);
+            var headerBg = SmartBlocksTheme.CreatePanel("Header", _windowGo.transform, SmartBlocksTheme.Surface1, Color.clear, 0f, true);
+            SmartBlocksTheme.SetTopLeft(headerBg.rectTransform, 0f, 0f, WinWidth, HeaderH);
 
             var drag = headerBg.gameObject.AddComponent<HeaderDragProxy>();
             drag.Owner = this;
@@ -566,18 +563,14 @@ namespace SmartBlocks.UI
             SmartBlocksTheme.SetTopRight(closeBg.rectTransform, 5f, 3f, 20f, 20f);
 
             // -----------------------------------------------------------------
-            // LEFT SIDEBAR (192 px, WingBg, 1 px right seam)
+            // LEFT SIDEBAR (192 px, WingBg — separated via tonal step, zero seam border)
             // -----------------------------------------------------------------
-            var sideBg = SmartBlocksTheme.CreatePanel("Sidebar", _windowGo.transform, SmartBlocksTheme.WingBg, SmartBlocksTheme.Line, 1f, false);
-            sideBg.BorderTop = false;
-            sideBg.BorderLeft = false;
-            sideBg.BorderBottom = false;
-            SmartBlocksTheme.SetTopLeft(sideBg.rectTransform, 1f, HeaderH, SidebarW, BodyH - 1f);
+            var sideBg = SmartBlocksTheme.CreatePanel("Sidebar", _windowGo.transform, SmartBlocksTheme.WingBg, Color.clear, 0f, false);
+            SmartBlocksTheme.SetTopLeft(sideBg.rectTransform, 0f, HeaderH, SidebarW, BodyH);
 
             // Sidebar top CTA bar (+ NEW)
-            var sideTop = SmartBlocksTheme.CreatePanel("SideTop", sideBg.transform, SmartBlocksTheme.Surface1, SmartBlocksTheme.LineSoft, 1f, false);
-            sideTop.BorderTop = false; sideTop.BorderLeft = false; sideTop.BorderRight = false;
-            SmartBlocksTheme.SetTopLeft(sideTop.rectTransform, 0f, 0f, SidebarW - 1f, ToolbarH);
+            var sideTop = SmartBlocksTheme.CreatePanel("SideTop", sideBg.transform, SmartBlocksTheme.Surface1, Color.clear, 0f, false);
+            SmartBlocksTheme.SetTopLeft(sideTop.rectTransform, 0f, 0f, SidebarW, ToolbarH);
 
             var newBtn = SmartBlocksTheme.CreateButton("NewProgBtn", sideTop.transform, "+ NEW PROGRAM", 8f, () =>
             {
@@ -599,9 +592,8 @@ namespace SmartBlocks.UI
             _sidebarScroll = SmartBlocksTheme.CreateOverlayScrollView(sideListHost.transform, out _sidebarContent, spacing: 2f, padLeft: 6, padRight: 6, padTop: 6, padBottom: 6);
 
             // Sidebar footer (TEMPLATES | OPT)
-            var sideFoot = SmartBlocksTheme.CreatePanel("SideFoot", sideBg.transform, SmartBlocksTheme.Surface1, SmartBlocksTheme.Line, 1f, false);
-            sideFoot.BorderBottom = false; sideFoot.BorderLeft = false; sideFoot.BorderRight = false;
-            SmartBlocksTheme.SetTopLeft(sideFoot.rectTransform, 0f, BodyH - 1f - FooterH, SidebarW - 1f, FooterH);
+            var sideFoot = SmartBlocksTheme.CreatePanel("SideFoot", sideBg.transform, SmartBlocksTheme.Surface1, Color.clear, 0f, false);
+            SmartBlocksTheme.SetTopLeft(sideFoot.rectTransform, 0f, BodyH - FooterH, SidebarW, FooterH);
 
             _tmplFooterBtn = SmartBlocksTheme.CreateButton("TemplatesBtn", sideFoot.transform, "TEMPLATES", 7.6f, () =>
             {
@@ -619,7 +611,7 @@ namespace SmartBlocks.UI
             // RIGHT WORKSPACE (566 px, PanelBg)
             // -----------------------------------------------------------------
             var workBg = SmartBlocksTheme.CreatePanel("Workspace", _windowGo.transform, SmartBlocksTheme.PanelBg, Color.clear, 0f, false);
-            SmartBlocksTheme.SetTopLeft(workBg.rectTransform, 1f + SidebarW, HeaderH, WorkspaceW, BodyH - 1f);
+            SmartBlocksTheme.SetTopLeft(workBg.rectTransform, SidebarW, HeaderH, WinWidth - SidebarW, BodyH);
 
             // Empty placeholder (only shown when vessel command part has 0 programs)
             _emptyWorkspaceGo = SmartBlocksTheme.CreateUIObject("EmptyWorkspace", workBg.transform);
@@ -631,8 +623,7 @@ namespace SmartBlocks.UI
             _activeWorkspaceGo = SmartBlocksTheme.CreateUIObject("ActiveWorkspace", workBg.transform);
             SmartBlocksTheme.Stretch(_activeWorkspaceGo.GetComponent<RectTransform>(), 0f, 0f, 0f, FooterH);
 
-            var tbBg = SmartBlocksTheme.CreatePanel("Toolbar", _activeWorkspaceGo.transform, SmartBlocksTheme.Surface1, SmartBlocksTheme.Line, 1f, false);
-            tbBg.BorderTop = false; tbBg.BorderLeft = false; tbBg.BorderRight = false;
+            var tbBg = SmartBlocksTheme.CreatePanel("Toolbar", _activeWorkspaceGo.transform, SmartBlocksTheme.Surface1, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(tbBg.rectTransform, 0f, 0f, WorkspaceW, ToolbarH);
 
             _progNameInp = SmartBlocksTheme.CreateInputField("ProgNameInp", tbBg.transform, "", "Program name...", 8.5f,
@@ -642,7 +633,7 @@ namespace SmartBlocks.UI
             _progNameInp.onEndEdit.AddListener(_ => _activeModule?.NotifyProgramsChanged());
 
             // Execution Mode Segmented Control (ONCE | REPEAT)
-            var modeTrack = SmartBlocksTheme.CreatePanel("ModeTrack", tbBg.transform, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
+            var modeTrack = SmartBlocksTheme.CreatePanel("ModeTrack", tbBg.transform, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(modeTrack.rectTransform, 206f, 5f, 98f, RowCtrlH);
 
             _onceSegBtn = SmartBlocksTheme.CreateButton("OnceBtn", modeTrack.transform, "ONCE", 7.5f, () => SetExecutionMode(ProgramExecutionMode.Once), out var onBg, out _onceSegLbl);
@@ -687,9 +678,8 @@ namespace SmartBlocks.UI
             _workspaceScroll = SmartBlocksTheme.CreateOverlayScrollView(wsScrollHost.transform, out _workspaceContent, spacing: 6f, padLeft: 10, padRight: 10, padTop: 8, padBottom: 12);
 
             // Workspace Bottom Footer (28 px, flush with sidebar footer)
-            var workFoot = SmartBlocksTheme.CreatePanel("WorkFoot", workBg.transform, SmartBlocksTheme.Surface1, SmartBlocksTheme.Line, 1f, false);
-            workFoot.BorderBottom = false; workFoot.BorderLeft = false; workFoot.BorderRight = false;
-            SmartBlocksTheme.SetTopLeft(workFoot.rectTransform, 0f, BodyH - 1f - FooterH, WorkspaceW, FooterH);
+            var workFoot = SmartBlocksTheme.CreatePanel("WorkFoot", workBg.transform, SmartBlocksTheme.Surface1, Color.clear, 0f, false);
+            SmartBlocksTheme.SetTopLeft(workFoot.rectTransform, 0f, BodyH - FooterH, WinWidth - SidebarW, FooterH);
 
             _footerStatusLbl = SmartBlocksTheme.CreateText("FootStatus", workFoot.transform, "", 7.8f, SmartBlocksTheme.FgMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, true);
             SmartBlocksTheme.SetTopLeft(_footerStatusLbl.rectTransform, 10f, 0f, 404f, FooterH);
@@ -725,12 +715,11 @@ namespace SmartBlocks.UI
             scrimBtn.transition = Selectable.Transition.None;
             scrimBtn.onClick.AddListener(ClosePopover);
 
-            // Crisp VectorHUD matte popover box
-            var popBg = SmartBlocksTheme.CreatePanel("PopoverBox", _overlayGo.transform, SmartBlocksTheme.PopupBg, SmartBlocksTheme.Accent, 1f, true);
+            // Borderless stepped matte popover box (lifted PopupBg + Surface1 header)
+            var popBg = SmartBlocksTheme.CreatePanel("PopoverBox", _overlayGo.transform, SmartBlocksTheme.PopupBg, Color.clear, 0f, true);
             _popoverBoxRt = popBg.rectTransform;
 
-            var popHead = SmartBlocksTheme.CreatePanel("PopHead", popBg.transform, SmartBlocksTheme.Surface1, SmartBlocksTheme.Line, 1f, false);
-            popHead.BorderTop = false; popHead.BorderLeft = false; popHead.BorderRight = false;
+            var popHead = SmartBlocksTheme.CreatePanel("PopHead", popBg.transform, SmartBlocksTheme.Surface1, Color.clear, 0f, false);
             var phRt = popHead.rectTransform;
             phRt.anchorMin = new Vector2(0f, 1f); phRt.anchorMax = new Vector2(1f, 1f);
             phRt.pivot = new Vector2(0.5f, 1f); phRt.anchoredPosition = Vector2.zero; phRt.sizeDelta = new Vector2(0f, 24f);
@@ -755,7 +744,7 @@ namespace SmartBlocks.UI
 
         private void BuildPickBannerAndTooltip(Transform root)
         {
-            var banBg = SmartBlocksTheme.CreatePanel("PickBanner", root, SmartBlocksTheme.PopupBg, SmartBlocksTheme.Accent, 1f, true);
+            var banBg = SmartBlocksTheme.CreatePanel("PickBanner", root, SmartBlocksTheme.PopupBg, Color.clear, 0f, true);
             _pickBannerGo = banBg.gameObject;
             _pickBannerRt = banBg.rectTransform;
             SmartBlocksTheme.SetTopLeft(_pickBannerRt, 200f, 44f, PickBannerW, PickBannerH);
@@ -784,7 +773,7 @@ namespace SmartBlocks.UI
             _pickBannerGo.SetActive(false);
 
             // Floating cursor tooltip (non-raycast)
-            _cursorTipBg = SmartBlocksTheme.CreatePanel("PickTooltip", root, SmartBlocksTheme.PopupBg, SmartBlocksTheme.Ok, 1f, false);
+            _cursorTipBg = SmartBlocksTheme.CreatePanel("PickTooltip", root, SmartBlocksTheme.PopupBg, Color.clear, 0f, false);
             _cursorTipGo = _cursorTipBg.gameObject;
             _cursorTipRt = _cursorTipBg.rectTransform;
             SmartBlocksTheme.SetTopLeft(_cursorTipRt, 0f, 0f, 160f, 22f);
@@ -860,8 +849,8 @@ namespace SmartBlocks.UI
 
                 var rowBg = rowGo.AddComponent<SmartBlocksVectorGraphic>();
                 rowBg.FillColor = selected ? SmartBlocksTheme.AccentFill : Color.clear;
-                rowBg.BorderColor = selected ? SmartBlocksTheme.Accent : Color.clear;
-                rowBg.BorderThickness = 1f;
+                rowBg.BorderColor = Color.clear;
+                rowBg.BorderThickness = 0f;
                 rowBg.raycastTarget = true;
 
                 var rowBtn = rowGo.AddComponent<Button>();
@@ -887,14 +876,14 @@ namespace SmartBlocks.UI
                 if (selected)
                 {
                     rowHover.SetColors(
-                        SmartBlocksTheme.AccentFill, SmartBlocksTheme.Accent, SmartBlocksTheme.Fg,
-                        SmartBlocksTheme.AccentHover, SmartBlocksTheme.Accent, SmartBlocksTheme.Fg);
+                        SmartBlocksTheme.AccentFill, Color.clear, SmartBlocksTheme.Fg,
+                        SmartBlocksTheme.AccentHover, Color.clear, SmartBlocksTheme.Fg);
                 }
                 else
                 {
                     rowHover.SetColors(
                         Color.clear, Color.clear, SmartBlocksTheme.Fg2,
-                        SmartBlocksTheme.Surface1, SmartBlocksTheme.LineSoft, SmartBlocksTheme.Fg);
+                        SmartBlocksTheme.Surface1, Color.clear, SmartBlocksTheme.Fg);
                 }
 
                 // Vector Enable Checkbox (16x16 visual inside 22x24 hit target)
@@ -905,8 +894,8 @@ namespace SmartBlocks.UI
                 chkImg.raycastTarget = true;
 
                 var chkBox = SmartBlocksTheme.CreatePanel("ChkBox", chkHit.transform,
-                    prog.Enabled ? SmartBlocksTheme.OkFill : SmartBlocksTheme.WellBg,
-                    prog.Enabled ? SmartBlocksTheme.Ok : SmartBlocksTheme.LineStrong, 1f, false);
+                    prog.Enabled ? SmartBlocksTheme.OkFill : SmartBlocksTheme.Surface1,
+                    Color.clear, 0f, false);
                 chkBox.Glyph = prog.Enabled ? SmartBlocksGlyph.Check : SmartBlocksGlyph.None;
                 chkBox.GlyphColor = SmartBlocksTheme.Ok;
                 SmartBlocksTheme.SetTopLeft(chkBox.rectTransform, 3f, 4f, 15f, 15f);
@@ -1156,13 +1145,13 @@ namespace SmartBlocks.UI
             var le = cardGo.AddComponent<LayoutElement>();
             le.preferredHeight = totalH;
 
-            Color cardBorder = (hasMismatch || missingPart)
-                ? SmartBlocksTheme.DangerLine
-                : (inFlight && c.LastResult ? SmartBlocksTheme.OkLine : SmartBlocksTheme.Line);
+            Color cardFill = (hasMismatch || missingPart)
+                ? new Color(0.140f, 0.068f, 0.075f, 1f)
+                : (inFlight && c.LastResult ? new Color(0.064f, 0.128f, 0.092f, 1f) : SmartBlocksTheme.CardTop);
             var cardBg = cardGo.AddComponent<SmartBlocksVectorGraphic>();
-            cardBg.FillColor = SmartBlocksTheme.CardTop;
-            cardBg.BorderColor = cardBorder;
-            cardBg.BorderThickness = 1f;
+            cardBg.FillColor = cardFill;
+            cardBg.BorderColor = Color.clear;
+            cardBg.BorderThickness = 0f;
             cardBg.raycastTarget = false;
 
             // Main Row (30 px)
@@ -1532,8 +1521,8 @@ namespace SmartBlocks.UI
 
             var cardBg = cardGo.AddComponent<SmartBlocksVectorGraphic>();
             cardBg.FillColor = SmartBlocksTheme.CardTop;
-            cardBg.BorderColor = SmartBlocksTheme.Line;
-            cardBg.BorderThickness = 1f;
+            cardBg.BorderColor = Color.clear;
+            cardBg.BorderThickness = 0f;
             cardBg.raycastTarget = false;
 
             var waitLbl = SmartBlocksTheme.CreateText("WaitLbl", cardGo.transform, "WAIT", 7.6f, SmartBlocksTheme.FgMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
@@ -1655,9 +1644,9 @@ namespace SmartBlocks.UI
             le.preferredHeight = totalH;
 
             var cardBg = cardGo.AddComponent<SmartBlocksVectorGraphic>();
-            cardBg.FillColor = SmartBlocksTheme.CardTop;
-            cardBg.BorderColor = missingPart ? SmartBlocksTheme.DangerLine : SmartBlocksTheme.Line;
-            cardBg.BorderThickness = 1f;
+            cardBg.FillColor = missingPart ? new Color(0.140f, 0.068f, 0.075f, 1f) : SmartBlocksTheme.CardTop;
+            cardBg.BorderColor = Color.clear;
+            cardBg.BorderThickness = 0f;
             cardBg.raycastTarget = false;
 
             string tag = ActCardTags[Mathf.Clamp((int)a.Type, 0, ActCardTags.Length - 1)];
@@ -1770,7 +1759,7 @@ namespace SmartBlocks.UI
                     SmartBlocksTheme.SetTopLeft(pct.rectTransform, x, y, 14f, RowCtrlH);
                     x += 18f;
 
-                    var track = SmartBlocksTheme.CreatePanel("ThrSeg", parent, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
+                    var track = SmartBlocksTheme.CreatePanel("ThrSeg", parent, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
                     SmartBlocksTheme.SetTopLeft(track.rectTransform, x, y, 110f, RowCtrlH);
 
                     b0 = SmartBlocksTheme.CreateButton("T0", track.transform, "0%", 7.4f, () =>
@@ -1948,8 +1937,7 @@ namespace SmartBlocks.UI
             ActionBlock actOwner,
             Action<Part> onPicked)
         {
-            var well = SmartBlocksTheme.CreatePanel("PartWell", cardParent, SmartBlocksTheme.WellBg, SmartBlocksTheme.LineSoft, 1f, false);
-            well.BorderLeft = false; well.BorderRight = false; well.BorderBottom = false;
+            var well = SmartBlocksTheme.CreatePanel("PartWell", cardParent, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(well.rectTransform, 1f, y, CardW - 2f, height);
 
             // PICK button with vector Crosshair glyph (accented if no part picked yet)
@@ -2053,8 +2041,7 @@ namespace SmartBlocks.UI
             SmartBlocksPartPicker.ResolvePartsForCurrentScene(_activeModule, c.TargetPart, _resolveCheckScratch);
             string suggested = _resolveCheckScratch.Count > 0 ? SmartBlocksPartPicker.PickBestResourceForPart(_resolveCheckScratch[0]) : null;
 
-            var bar = SmartBlocksTheme.CreatePanel("MismatchBar", cardParent, SmartBlocksTheme.DangerFill, SmartBlocksTheme.DangerLine, 1f, false);
-            bar.BorderLeft = false; bar.BorderRight = false; bar.BorderBottom = false;
+            var bar = SmartBlocksTheme.CreatePanel("MismatchBar", cardParent, SmartBlocksTheme.DangerFill, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(bar.rectTransform, 1f, y, CardW - 2f, 25f);
 
             var msg = SmartBlocksTheme.CreateText("ErrMsg", bar.transform,
@@ -2552,7 +2539,7 @@ namespace SmartBlocks.UI
             var scLbl = SmartBlocksTheme.CreateText("ScLbl", _popoverBodyRt, "UI SCALE", 7.4f, SmartBlocksTheme.FgMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
             SmartBlocksTheme.SetTopLeft(scLbl.rectTransform, 2f, y + 3f, 54f, 20f);
 
-            var scTrack = SmartBlocksTheme.CreatePanel("ScTrack", _popoverBodyRt, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
+            var scTrack = SmartBlocksTheme.CreatePanel("ScTrack", _popoverBodyRt, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(scTrack.rectTransform, 60f, y + 2f, 144f, 22f);
 
             for (int i = 0; i < ScalePresets.Length; i++)
@@ -2619,7 +2606,7 @@ namespace SmartBlocks.UI
 
         private void AddZoneSeam()
         {
-            var seam = SmartBlocksTheme.CreatePanel("ZoneSeam", _workspaceContent, SmartBlocksTheme.Line, Color.clear, 0f, false);
+            var seam = SmartBlocksTheme.CreatePanel("ZoneSeam", _workspaceContent, Color.clear, Color.clear, 0f, false);
             seam.gameObject.AddComponent<LayoutElement>().preferredHeight = 1f;
         }
 
@@ -2658,7 +2645,7 @@ namespace SmartBlocks.UI
             int val = current == 0 ? 0 : 1;
             float trackW = w0 + w1 + 6f;
             float innerH = height - 4f;
-            var track = SmartBlocksTheme.CreatePanel("Seg2", parent, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
+            var track = SmartBlocksTheme.CreatePanel("Seg2", parent, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(track.rectTransform, x, y, trackW, height);
 
             var b0 = SmartBlocksTheme.CreateButton("S0", track.transform, opt0, 7.4f, () => { if (val != 0) onChange(0); }, out var bg0, out var l0);
@@ -2679,7 +2666,7 @@ namespace SmartBlocks.UI
             int val = Mathf.Clamp(current, 0, 2);
             float trackW = w0 + w1 + w2 + 8f;
             float innerH = height - 4f;
-            var track = SmartBlocksTheme.CreatePanel("Seg3", parent, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
+            var track = SmartBlocksTheme.CreatePanel("Seg3", parent, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(track.rectTransform, x, y, trackW, height);
 
             var b0 = SmartBlocksTheme.CreateButton("S0", track.transform, opt0, 7.3f, () => { if (val != 0) onChange(0); }, out var bg0, out var l0);
@@ -2735,7 +2722,7 @@ namespace SmartBlocks.UI
                 SmartBlocksTheme.Surface2, SmartBlocksTheme.LineStrong, SmartBlocksTheme.Fg);
             SmartBlocksTheme.SetTopLeft(dnBg.rectTransform, x, y, 20f, RowCtrlH);
 
-            var box = SmartBlocksTheme.CreatePanel("StepVal", parent, SmartBlocksTheme.WellBg, SmartBlocksTheme.Line, 1f, false);
+            var box = SmartBlocksTheme.CreatePanel("StepVal", parent, SmartBlocksTheme.WellBg, Color.clear, 0f, false);
             SmartBlocksTheme.SetTopLeft(box.rectTransform, x + 20f, y, valW, RowCtrlH);
             valLbl = SmartBlocksTheme.CreateText("Val", box.transform, prefix + cur, 7.8f, SmartBlocksTheme.Fg, TextAlignmentOptions.Center, FontStyles.Bold);
             SmartBlocksTheme.Stretch(valLbl.rectTransform);
@@ -2945,10 +2932,13 @@ namespace SmartBlocks.UI
                 r.Dot.SetVerticesDirty();
 
                 bool hasErr = (ConditionNeedsPartRow(c) && !c.TargetPart.HasTarget) || IsSpecificPartResourceMismatch(c);
-                Color border = hasErr ? SmartBlocksTheme.DangerLine : (res ? SmartBlocksTheme.OkLine : SmartBlocksTheme.Line);
-                if (r.CardBg.BorderColor != border)
+                Color fill = hasErr
+                    ? new Color(0.140f, 0.068f, 0.075f, 1f)
+                    : (res ? new Color(0.064f, 0.128f, 0.092f, 1f) : SmartBlocksTheme.CardTop);
+                if (r.CardBg.FillColor != fill || r.CardBg.BorderColor != Color.clear)
                 {
-                    r.CardBg.BorderColor = border;
+                    r.CardBg.FillColor = fill;
+                    r.CardBg.BorderColor = Color.clear;
                     r.CardBg.SetVerticesDirty();
                 }
             }
@@ -3349,7 +3339,7 @@ namespace SmartBlocks.UI
         {
             if (_windowBg != null)
             {
-                _windowBg.BorderColor = dragging ? SmartBlocksTheme.Accent : SmartBlocksTheme.LineStrong;
+                _windowBg.BorderColor = dragging ? SmartBlocksTheme.Accent : Color.clear;
                 _windowBg.SetVerticesDirty();
             }
         }

@@ -36,7 +36,7 @@ namespace SmartBlocks.UI
     public sealed class SmartBlocksVectorGraphic : MaskableGraphic
     {
         public Color FillColor = SmartBlocksTheme.PanelBg;
-        public Color BorderColor = SmartBlocksTheme.Line;
+        public Color BorderColor = Color.clear;
         public float BorderThickness = 1f;
 
         public bool BorderTop = true;
@@ -341,12 +341,12 @@ namespace SmartBlocks.UI
     }
 
     /// <summary>
-    /// Highlights a TMP_InputField border with VectorHUD Cyan (#38BDF8) while focused.
+    /// Highlights a TMP_InputField bottom underline with VectorHUD Cyan (#38BDF8) while focused.
     /// </summary>
     public sealed class InputFocusBorder : MonoBehaviour, ISelectHandler, IDeselectHandler
     {
         public SmartBlocksVectorGraphic Bg;
-        public Color NormalBorder = SmartBlocksTheme.LineStrong;
+        public Color NormalBorder = Color.clear;
         public Color FocusBorder = SmartBlocksTheme.Accent;
 
         public void OnSelect(BaseEventData eventData)
@@ -359,6 +359,15 @@ namespace SmartBlocks.UI
         }
 
         public void OnDeselect(BaseEventData eventData)
+        {
+            if (Bg != null)
+            {
+                Bg.BorderColor = NormalBorder;
+                Bg.SetVerticesDirty();
+            }
+        }
+
+        private void OnDisable()
         {
             if (Bg != null)
             {

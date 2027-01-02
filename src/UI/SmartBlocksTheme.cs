@@ -13,14 +13,14 @@ namespace SmartBlocks.UI
     /// </summary>
     public static class SmartBlocksTheme
     {
-        // Stepped Matte Tactical Aerospace Palette (identical to VectorHUD)
-        public static readonly Color PopupBg     = new Color(0.039f, 0.051f, 0.071f, 0.98f); // #0A0D12 @ 98%
+        // Borderless Stepped Matte Tactical Aerospace Palette (identical to VectorHUD)
+        public static readonly Color PopupBg     = new Color(0.055f, 0.071f, 0.094f, 0.98f); // #0E1218 @ 98%
         public static readonly Color PanelBg     = new Color(0.039f, 0.047f, 0.063f, 0.94f); // #0A0C10 @ 94%
-        public static readonly Color WingBg      = new Color(0.031f, 0.039f, 0.055f, 0.96f); // #080A0E @ 96%
-        public static readonly Color Surface1    = new Color(0.067f, 0.082f, 0.110f, 1.00f); // #11151C
-        public static readonly Color CardTop     = new Color(0.078f, 0.098f, 0.137f, 1.00f); // #141923 (two-tone card header)
-        public static readonly Color Surface2    = new Color(0.098f, 0.122f, 0.161f, 1.00f); // #191F29
-        public static readonly Color WellBg      = new Color(0.024f, 0.031f, 0.043f, 1.00f); // #06080B
+        public static readonly Color WingBg      = new Color(0.027f, 0.035f, 0.051f, 0.96f); // #07090D @ 96%
+        public static readonly Color Surface1    = new Color(0.075f, 0.094f, 0.133f, 1.00f); // #131822
+        public static readonly Color CardTop     = new Color(0.090f, 0.114f, 0.161f, 1.00f); // #171D29 (two-tone card header)
+        public static readonly Color Surface2    = new Color(0.110f, 0.141f, 0.196f, 1.00f); // #1C2432
+        public static readonly Color WellBg      = new Color(0.020f, 0.027f, 0.039f, 1.00f); // #05070A
 
         public static readonly Color Line        = new Color(1.00f, 1.00f, 1.00f, 0.13f);
         public static readonly Color LineSoft    = new Color(1.00f, 1.00f, 1.00f, 0.06f);
@@ -32,23 +32,23 @@ namespace SmartBlocks.UI
         public static readonly Color FgDim       = new Color(0.275f, 0.314f, 0.373f, 1.00f); // #46505F
 
         public static readonly Color Accent      = new Color(0.220f, 0.741f, 0.973f, 1.00f); // #38BDF8
-        public static readonly Color AccentFill  = new Color(0.220f, 0.741f, 0.973f, 0.14f);
-        public static readonly Color AccentHover = new Color(0.220f, 0.741f, 0.973f, 0.24f);
+        public static readonly Color AccentFill  = new Color(0.220f, 0.741f, 0.973f, 0.19f);
+        public static readonly Color AccentHover = new Color(0.220f, 0.741f, 0.973f, 0.28f);
         public static readonly Color AccentLine  = new Color(0.220f, 0.741f, 0.973f, 0.55f);
 
         public static readonly Color Amber       = new Color(0.961f, 0.620f, 0.043f, 1.00f); // #F59E0B
-        public static readonly Color AmberFill   = new Color(0.961f, 0.620f, 0.043f, 0.14f);
-        public static readonly Color AmberHover  = new Color(0.961f, 0.620f, 0.043f, 0.24f);
+        public static readonly Color AmberFill   = new Color(0.961f, 0.620f, 0.043f, 0.19f);
+        public static readonly Color AmberHover  = new Color(0.961f, 0.620f, 0.043f, 0.28f);
         public static readonly Color AmberLine   = new Color(0.961f, 0.620f, 0.043f, 0.55f);
 
         public static readonly Color Ok          = new Color(0.133f, 0.773f, 0.369f, 1.00f); // #22C55E
-        public static readonly Color OkFill      = new Color(0.133f, 0.773f, 0.369f, 0.14f);
-        public static readonly Color OkHover     = new Color(0.133f, 0.773f, 0.369f, 0.24f);
+        public static readonly Color OkFill      = new Color(0.133f, 0.773f, 0.369f, 0.19f);
+        public static readonly Color OkHover     = new Color(0.133f, 0.773f, 0.369f, 0.28f);
         public static readonly Color OkLine      = new Color(0.133f, 0.773f, 0.369f, 0.55f);
 
         public static readonly Color Danger      = new Color(0.937f, 0.267f, 0.267f, 1.00f); // #EF4444
-        public static readonly Color DangerFill  = new Color(0.937f, 0.267f, 0.267f, 0.16f);
-        public static readonly Color DangerHover = new Color(0.937f, 0.267f, 0.267f, 0.28f);
+        public static readonly Color DangerFill  = new Color(0.937f, 0.267f, 0.267f, 0.20f);
+        public static readonly Color DangerHover = new Color(0.937f, 0.267f, 0.267f, 0.30f);
         public static readonly Color DangerLine  = new Color(0.937f, 0.267f, 0.267f, 0.55f);
         public static readonly Color DangerMuted = new Color(0.840f, 0.440f, 0.440f, 1.00f);
 
@@ -137,7 +137,7 @@ namespace SmartBlocks.UI
             var go = CreateUIObject(name, parent);
             bg = go.AddComponent<SmartBlocksVectorGraphic>();
             bg.FillColor = Surface1;
-            bg.BorderColor = Line;
+            bg.BorderColor = Color.clear;
             bg.BorderThickness = 1f;
             bg.raycastTarget = true;
 
@@ -155,7 +155,7 @@ namespace SmartBlocks.UI
             var hover = go.AddComponent<VectorHoverFeedback>();
             hover.Target = bg;
             hover.Label = lbl;
-            hover.SetColors(Surface1, Line, Fg2, Surface2, LineStrong, Fg);
+            hover.SetColors(Surface1, Color.clear, Fg2, Surface2, Color.clear, Fg);
 
             return btn;
         }
@@ -173,15 +173,15 @@ namespace SmartBlocks.UI
             var hover = btn.GetComponent<VectorHoverFeedback>();
             if (isError)
             {
-                hover.SetColors(DangerFill, Danger, Danger, DangerHover, Danger, Fg, Danger, Fg);
+                hover.SetColors(DangerFill, Color.clear, Danger, DangerHover, Color.clear, Fg, Danger, Fg);
             }
             else if (isOpen)
             {
-                hover.SetColors(AccentFill, Accent, Accent, AccentHover, Accent, Fg, Accent, Fg);
+                hover.SetColors(AccentFill, Color.clear, Accent, AccentHover, Color.clear, Fg, Accent, Fg);
             }
             else
             {
-                hover.SetColors(Surface1, Line, Fg, Surface2, LineStrong, Fg, FgMuted, Accent);
+                hover.SetColors(Surface1, Color.clear, Fg, Surface2, Color.clear, Fg, FgMuted, Accent);
             }
             return btn;
         }
@@ -195,7 +195,7 @@ namespace SmartBlocks.UI
             var go = CreateUIObject(name, parent);
             bg = go.AddComponent<SmartBlocksVectorGraphic>();
             bg.FillColor = normalFill;
-            bg.BorderColor = normalBorder;
+            bg.BorderColor = Color.clear;
             bg.BorderThickness = 1f;
             bg.Glyph = glyph;
             bg.GlyphAlign = GlyphAnchor.Center;
@@ -208,7 +208,7 @@ namespace SmartBlocks.UI
 
             var hover = go.AddComponent<VectorHoverFeedback>();
             hover.Target = bg;
-            hover.SetColors(normalFill, normalBorder, normalGlyph, hoverFill, hoverBorder, hoverGlyph, normalGlyph, hoverGlyph);
+            hover.SetColors(normalFill, Color.clear, normalGlyph, hoverFill, Color.clear, hoverGlyph, normalGlyph, hoverGlyph);
             return btn;
         }
 
@@ -222,14 +222,14 @@ namespace SmartBlocks.UI
             var hover = btn.GetComponent<VectorHoverFeedback>();
             if (hover != null)
             {
-                hover.SetColors(normalFill, normalBorder, normalText, hoverFill, hoverBorder, hoverText, normalGlyph, hoverGlyph);
+                hover.SetColors(normalFill, Color.clear, normalText, hoverFill, Color.clear, hoverText, normalGlyph, hoverGlyph);
                 return;
             }
             var bg = btn.GetComponent<SmartBlocksVectorGraphic>();
             if (bg != null)
             {
                 bg.FillColor = normalFill;
-                bg.BorderColor = normalBorder;
+                bg.BorderColor = Color.clear;
                 if (bg.Glyph != SmartBlocksGlyph.None)
                     bg.GlyphColor = normalGlyph ?? normalText;
                 bg.SetVerticesDirty();
@@ -238,6 +238,7 @@ namespace SmartBlocks.UI
 
         /// <summary>
         /// Clean direct-keyboard numeric/text TMP_InputField (no spin arrows — DESIGN_GUIDE.md).
+        /// Borderless recessed well at rest; 1 px bottom cyan underline only while focused.
         /// </summary>
         public static TMP_InputField CreateInputField(
             string name, Transform parent, string initialText, string placeholder,
@@ -247,8 +248,12 @@ namespace SmartBlocks.UI
             var go = CreateUIObject(name, parent);
             var bg = go.AddComponent<SmartBlocksVectorGraphic>();
             bg.FillColor = WellBg;
-            bg.BorderColor = LineStrong;
+            bg.BorderColor = Color.clear;
             bg.BorderThickness = 1f;
+            bg.BorderTop = false;
+            bg.BorderLeft = false;
+            bg.BorderRight = false;
+            bg.BorderBottom = true;
             bg.raycastTarget = true;
 
             var viewport = CreateUIObject("Viewport", go.transform);
@@ -274,7 +279,7 @@ namespace SmartBlocks.UI
 
             var fb = go.AddComponent<InputFocusBorder>();
             fb.Bg = bg;
-            fb.NormalBorder = LineStrong;
+            fb.NormalBorder = Color.clear;
             fb.FocusBorder = Accent;
 
             return inp;
